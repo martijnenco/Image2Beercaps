@@ -79,8 +79,8 @@ Use the **📷 Scan** feature to photograph many beercaps spread on a table:
 
 The scanner uses:
 - **Circle detection** to find individual caps
-- **Color histogram matching** to identify duplicates
-- **Automatic clustering** to group identical caps and count quantities
+- **Artwork comparison** at any rotation to group identical caps and count quantities
+- **Library matching**: caps you already have are added to their entry. If the scanner is not sure, it shows both caps side by side and you choose; otherwise it becomes a new cap
 - **Color extraction** to get each cap's average color
 
 **Tips for best scanning results:**
@@ -232,6 +232,9 @@ image2beercaps/
 │   ├── scanner.js      # Beercap photo detection & clustering
 │   ├── capDetector.js  # Finds caps of any size in a photo
 │   ├── capGeometry.js  # Circle math for the scanner
+│   ├── capMatcher.js   # Compares the artwork of two caps
+│   ├── capGrouping.js  # Groups equal caps and finds them in the library
+│   ├── scanMatching.js # Library matches in the scan results
 │   ├── libraryTransfer.js   # Library <-> zip or JSON file, with all checks
 │   ├── libraryTransferUi.js # Export and Import buttons
 │   ├── zip.js          # Zip reader and writer

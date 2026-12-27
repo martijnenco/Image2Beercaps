@@ -4,6 +4,8 @@ import { capImageSize } from './colorUtils.js';
 
 import { detectCaps } from './capDetector.js';
 import { fitWithin, scaleCircles } from './capGeometry.js';
+import { describeCap } from './capMatcher.js';
+import { createBreather, groupCaps } from './capGrouping.js';
 
 /** Side of the square cap images cut from a scan, in px */
 export const CAP_CROP_SIZE = 64;
@@ -177,7 +179,7 @@ export function extractCapImage(sourceCanvas, circle, size = CAP_CROP_SIZE) {
     return canvas;
 }
 
-/** Image to keep in the library: sharper than the ones used for matching, but not larger than in the photo */
+/** Image to keep in the library, not larger than in the photo */
 function storedCapImage(sourceCanvas, circle) {
     return extractCapImage(sourceCanvas, circle, capImageSize(circle.radius * 2)).toDataURL('image/jpeg', 0.85);
 }
@@ -288,113 +290,6 @@ function rgbToHsv(r, g, b) {
 }
 
 /**
- * Extract ORB features from a cap image using OpenCV
- * ORB is rotation and scale invariant, robust to lighting changes
- */
-export function extractORBFeatures(canvas) {
-    if (!isOpenCVReady()) {
-        throw new Error('OpenCV is required for feature extraction');
-    }
-    
-    // Read canvas into OpenCV Mat
-    const src = cv.imread(canvas);
-    const gray = new cv.Mat();
-    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-    
-    // Apply circular mask to focus on the cap (ignore corners)
-    const mask = new cv.Mat.zeros(gray.rows, gray.cols, cv.CV_8UC1);
-    const center = new cv.Point(gray.cols / 2, gray.rows / 2);
-    const radius = Math.min(gray.cols, gray.rows) / 2 - 2;
-    cv.circle(mask, center, radius, new cv.Scalar(255), -1);
-    
-    // Create ORB detector with more features for better matching
-    const orb = new cv.ORB(500); // 500 features max
-    
-    // Detect keypoints and compute descriptors
-    const keypoints = new cv.KeyPointVector();
-    const descriptors = new cv.Mat();
-    
-    orb.detectAndCompute(gray, mask, keypoints, descriptors);
-    
-    // Cleanup
-    src.delete();
-    gray.delete();
-    mask.delete();
-    orb.delete();
-    
-    return { keypoints, descriptors };
-}
-
-/**
- * Match ORB features between two caps
- * Returns a similarity score based on number of good matches
- */
-export function matchORBFeatures(features1, features2) {
-    if (!isOpenCVReady()) {
-        throw new Error('OpenCV is required for feature matching');
-    }
-    
-    const { descriptors: desc1 } = features1;
-    const { descriptors: desc2 } = features2;
-    
-    // If either has no features, they can't be matched
-    if (desc1.rows === 0 || desc2.rows === 0) {
-        return 0;
-    }
-    
-    // Use BFMatcher with Hamming distance for ORB (binary descriptors)
-    const bf = new cv.BFMatcher(cv.NORM_HAMMING, false);
-    
-    // Find k=2 nearest matches for ratio test
-    const matches = new cv.DMatchVectorVector();
-    bf.knnMatch(desc1, desc2, matches, 2);
-    
-    // Apply Lowe's ratio test to filter good matches
-    let goodMatches = 0;
-    const ratioThreshold = 0.75;
-    
-    for (let i = 0; i < matches.size(); i++) {
-        const match = matches.get(i);
-        if (match.size() >= 2) {
-            const m = match.get(0);
-            const n = match.get(1);
-            if (m.distance < ratioThreshold * n.distance) {
-                goodMatches++;
-            }
-        }
-        match.delete();
-    }
-    
-    // Cleanup
-    bf.delete();
-    matches.delete();
-    
-    // Calculate similarity score based on number of good matches
-    // Normalize by the minimum number of features (so we compare fairly)
-    const minFeatures = Math.min(desc1.rows, desc2.rows);
-    const matchRatio = goodMatches / minFeatures;
-    
-    // Return a score between 0-1, with bonus for having many absolute matches
-    // More good matches = higher confidence
-    const absoluteScore = Math.min(1, goodMatches / 15); // 15+ matches = perfect
-    const ratioScore = matchRatio;
-    
-    return absoluteScore * 0.6 + ratioScore * 0.4;
-}
-
-/**
- * Check if two caps are the same using ORB feature matching
- * Handles rotation and lighting variations
- */
-export function areCapsMatching(cap1Features, cap2Features, threshold = 0.35) {
-    const similarity = matchORBFeatures(cap1Features, cap2Features);
-    return {
-        isMatch: similarity >= threshold,
-        similarity
-    };
-}
-
-/**
  * Compute average color of a cap image
  */
 export function computeAverageColor(canvas) {
@@ -434,104 +329,32 @@ export function computeAverageColor(canvas) {
 }
 
 /**
- * Cluster similar beercaps together using ORB feature matching
- * Robust to rotation and lighting variations
+ * Group caps with the same artwork
+ * @param {Array<{image: HTMLCanvasElement}>} caps - Clearest first
+ * @returns {Promise<Array<{representative: Object, members: Array, color: Object, descriptions: Array}>>}
+ *   descriptions: results of describeCap for the members, in the same order
  */
-export function clusterCaps(caps, matchThreshold = 0.35) {
-    if (caps.length === 0) return [];
-    
-    if (!isOpenCVReady()) {
-        console.error('OpenCV not ready for clustering');
-        return caps.map((cap, idx) => ({
-            representative: cap,
-            members: [cap],
-            color: computeAverageColor(cap.image)
-        }));
+export async function clusterCaps(caps) {
+    const breathe = createBreather();
+    const described = [];
+    for (const cap of caps) {
+        await breathe();
+        const { width, height } = cap.image;
+        described.push({ cap, description: describeCap(cap.image.getContext('2d').getImageData(0, 0, width, height)) });
     }
-    
-    console.log(`Clustering ${caps.length} caps using ORB feature matching...`);
-    
-    // Extract ORB features for all caps
-    const capsWithFeatures = caps.map((cap, idx) => {
-        try {
-            const features = extractORBFeatures(cap.image);
-            const avgColor = computeAverageColor(cap.image);
-            console.log(`Cap ${idx}: ${features.descriptors.rows} ORB features extracted`);
-            return {
-                ...cap,
-                features,
-                avgColor
-            };
-        } catch (error) {
-            console.warn(`Failed to extract features for cap ${idx}:`, error);
-            return {
-                ...cap,
-                features: null,
-                avgColor: computeAverageColor(cap.image)
-            };
-        }
-    });
-    
-    // Greedy clustering using ORB matching
-    const clusters = [];
-    const assigned = new Set();
-    
-    for (let i = 0; i < capsWithFeatures.length; i++) {
-        if (assigned.has(i)) continue;
-        
-        const cap1 = capsWithFeatures[i];
-        const cluster = {
-            representative: cap1,
-            members: [cap1],
-            color: cap1.avgColor
+    // Caps with a reflection come last, so that they don't end up as the picture of a group
+    described.sort((a, b) => Boolean(a.description.glare) - Boolean(b.description.glare));
+
+    const groups = await groupCaps(described.map(({ description }) => description));
+    return groups.map(group => {
+        const members = group.map(i => described[i].cap);
+        return {
+            representative: members[0],
+            members,
+            color: computeAverageColor(members[0].image),
+            descriptions: group.map(i => described[i].description)
         };
-        assigned.add(i);
-        
-        // Skip matching if this cap has no features
-        if (!cap1.features || cap1.features.descriptors.rows === 0) {
-            clusters.push(cluster);
-            continue;
-        }
-        
-        // Find similar caps
-        for (let j = i + 1; j < capsWithFeatures.length; j++) {
-            if (assigned.has(j)) continue;
-            
-            const cap2 = capsWithFeatures[j];
-            
-            // Skip if no features
-            if (!cap2.features || cap2.features.descriptors.rows === 0) {
-                continue;
-            }
-            
-            // Match using ORB features
-            const { isMatch, similarity } = areCapsMatching(cap1.features, cap2.features, matchThreshold);
-            
-            if (isMatch) {
-                console.log(`Caps ${i} and ${j} match with similarity ${similarity.toFixed(2)}`);
-                cluster.members.push(cap2);
-                assigned.add(j);
-            }
-        }
-        
-        clusters.push(cluster);
-    }
-    
-    // Cleanup OpenCV objects
-    capsWithFeatures.forEach(cap => {
-        if (cap.features) {
-            try {
-                cap.features.keypoints.delete();
-                cap.features.descriptors.delete();
-            } catch (e) {
-                // Already deleted or invalid
-            }
-        }
     });
-    
-    console.log(`Clustering complete: ${caps.length} caps -> ${clusters.length} unique types`);
-    
-    return clusters;
 }
 
 /**
@@ -539,16 +362,10 @@ export function clusterCaps(caps, matchThreshold = 0.35) {
  * @param {HTMLCanvasElement|HTMLImageElement|HTMLVideoElement} imageSource - Photo of any size
  * @param {Object} [options]
  * @param {number|null} [options.capRadius] - Cap radius in px of the source canvas; estimated when omitted
- * @param {number} [options.cropSize] - Side of the cap images in px
- * @param {number} [options.matchThreshold] - ORB feature matching threshold
  * @returns {Promise<Object>} { sourceCanvas, circles, caps, clusters }; circles are in sourceCanvas px
  */
 export async function scanImage(imageSource, options = {}, progressCallback = null) {
-    const {
-        capRadius = null,
-        cropSize = CAP_CROP_SIZE,
-        matchThreshold = 0.35 // ORB feature matching threshold
-    } = options;
+    const { capRadius = null } = options;
     
     if (progressCallback) progressCallback('Loading OpenCV...', 5);
     await loadOpenCV();
@@ -579,14 +396,14 @@ export async function scanImage(imageSource, options = {}, progressCallback = nu
     const caps = circles.map((circle, index) => ({
         id: index,
         circle,
-        image: extractCapImage(canvas, circle, cropSize)
+        image: extractCapImage(canvas, circle, capImageSize(circle.radius * 2))
     }));
     
     if (progressCallback) progressCallback('Clustering similar caps...', 60);
     await new Promise(resolve => setTimeout(resolve, 0)); // Show the progress first
     
-    // Cluster similar caps using ORB feature matching
-    const clusters = clusterCaps(caps, matchThreshold);
+    // Group caps with the same artwork
+    const clusters = await clusterCaps(caps);
     
     if (progressCallback) progressCallback(`Found ${clusters.length} unique cap types`, 90);
     
@@ -600,7 +417,8 @@ export async function scanImage(imageSource, options = {}, progressCallback = nu
             count: cluster.members.length,
             color: cluster.color,
             imageDataUrl: storedCapImage(canvas, cluster.representative.circle),
-            members: cluster.members.map(m => m.id)
+            members: cluster.members.map(m => m.id),
+            descriptions: cluster.descriptions
         }))
     };
     

@@ -1,7 +1,7 @@
 // Main application logic
 
 import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount, initStorage, whenSaved, getTargetImage, saveTargetImage, clearTargetImage, getLayout, saveLayout } from './storage.js';
-import { extractAverageColor, rgbToHex, getContrastColor, colorDistance } from './colorUtils.js';
+import { extractAverageColor, rgbToHex, getContrastColor } from './colorUtils.js';
 import { generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend } from './gridGenerator.js';
 import { cellCentre, mosaicSize } from './geometry.js';
 import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
@@ -10,6 +10,7 @@ import { initMatchingMode, getMatching } from './matchingMode.js';
 import { startCamera, stopCamera, scanImage, drawScanPreview } from './scanner.js';
 import { centreSquare } from './orientation.js';
 import { setupRotationSetting, isRotationEnabled } from './capRotation.js';
+import { chosenCapId, createMatchRow, findInLibrary } from './scanMatching.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
 import { setupLibraryTransfer } from './libraryTransferUi.js';
@@ -935,10 +936,11 @@ async function processScanImage(imageSource, capRadius = null) {
 
   try {
     // Scan the image
-    const results = await scanImage(imageSource, {
-      capRadius,
-      matchThreshold: 0.35 // ORB feature matching threshold (higher = stricter)
-    }, updateProgress);
+    const results = await scanImage(imageSource, { capRadius }, updateProgress);
+    if (run !== scanRun) return;
+    updateProgress('Comparing with your library...', 100);
+    const beercaps = getBeercaps();
+    const matches = await findInLibrary(results.clusters, beercaps);
     if (run !== scanRun) return;
     scanResults = results;
 
@@ -957,7 +959,7 @@ async function processScanImage(imageSource, capRadius = null) {
     progressDiv.classList.add('hidden');
 
     // Show clusters
-    displayScanClusters(scanResults.clusters);
+    displayScanClusters(scanResults.clusters, matches, beercaps);
 
   } catch (error) {
     if (run !== scanRun) return;
@@ -970,108 +972,43 @@ async function processScanImage(imageSource, capRadius = null) {
   }
 }
 
-function displayScanClusters(clusters) {
+function displayScanClusters(clusters, matches, beercaps) {
   const resultsDiv = document.getElementById('scan-results');
-  const newSection = document.getElementById('scan-new-section');
-  const existingSection = document.getElementById('scan-existing-section');
-  const newClustersDiv = document.getElementById('scan-new-clusters');
-  const existingClustersDiv = document.getElementById('scan-existing-clusters');
-  const newCount = document.getElementById('scan-new-count');
-  const existingCount = document.getElementById('scan-existing-count');
   const emptyMessage = document.getElementById('scan-empty-message');
-  const addBtn = document.getElementById('scan-add-btn');
 
-  // Reset
-  newClustersDiv.innerHTML = '';
-  existingClustersDiv.innerHTML = '';
-  newSection.classList.add('hidden');
-  existingSection.classList.add('hidden');
-  emptyMessage.classList.add('hidden');
-
-  if (clusters.length === 0) {
-    emptyMessage.classList.remove('hidden');
-    resultsDiv.classList.remove('hidden');
-    addBtn.disabled = true;
-    return;
-  }
-
-  // Get existing caps for comparison
-  const existingCaps = getBeercaps();
-  const COLOR_MATCH_THRESHOLD = 30;
-
-  const newCaps = [];
-  const matchingCaps = [];
-
-  // Categorize each cluster
+  // Each group goes to one section: maybe in the library, in the library or new
+  const items = { unsure: [], existing: [], new: [] };
   clusters.forEach((cluster) => {
-    let matchingCap = null;
-    let bestDistance = Infinity;
-
-    for (const existingCap of existingCaps) {
-      const distance = colorDistance(cluster.color, existingCap.color);
-      if (distance < bestDistance && distance < COLOR_MATCH_THRESHOLD) {
-        bestDistance = distance;
-        matchingCap = existingCap;
-      }
-    }
-
-    if (matchingCap) {
-      matchingCaps.push({ cluster, matchingCap });
+    const match = matches.get(cluster.id);
+    if (match) {
+      const cap = beercaps.find(b => b.id === match.capId);
+      items[match.sure ? 'existing' : 'unsure'].push(createMatchRow(cluster, cap, match.sure, updateAddButtonState));
     } else {
-      newCaps.push(cluster);
+      items.new.push(createClusterItem(cluster, items.new.length));
     }
   });
 
-  // Render new caps
-  if (newCaps.length > 0) {
-    newCount.textContent = newCaps.length;
-    newSection.classList.remove('hidden');
+  Object.entries(items).forEach(([section, elements]) => {
+    document.getElementById(`scan-${section}-section`).classList.toggle('hidden', elements.length === 0);
+    document.getElementById(`scan-${section}-count`).textContent = elements.length;
+    document.getElementById(`scan-${section}-clusters`).replaceChildren(...elements);
+  });
 
-    newCaps.forEach((cluster, idx) => {
-      const item = createClusterItem(cluster, idx, false, null);
-      newClustersDiv.appendChild(item);
-    });
-  }
-
-  // Render matching caps
-  if (matchingCaps.length > 0) {
-    existingCount.textContent = matchingCaps.length;
-    existingSection.classList.remove('hidden');
-
-    matchingCaps.forEach(({ cluster, matchingCap }, idx) => {
-      const item = createClusterItem(cluster, idx, true, matchingCap);
-      existingClustersDiv.appendChild(item);
-    });
-  }
-
+  emptyMessage.classList.toggle('hidden', clusters.length > 0);
   resultsDiv.classList.remove('hidden');
-  addBtn.disabled = false;
   updateAddButtonState();
 }
 
-function createClusterItem(cluster, idx, isExisting, matchingCap) {
+function createClusterItem(cluster, idx) {
   const item = document.createElement('div');
   item.className = 'scan-cluster-item selected';
   item.dataset.clusterId = cluster.id;
 
-  const colorHex = rgbToHex(cluster.color);
-
-  if (isExisting && matchingCap) {
-    // Show that it matches an existing cap
-    item.innerHTML = `
-            <img src="${cluster.imageDataUrl}" alt="Cap ${idx + 1}" class="scan-cluster-image">
-            <span class="scan-cluster-count">+${cluster.count}</span>
-            <div class="scan-cluster-match" title="Will add to: ${escapeHtml(matchingCap.name)}">
-                → ${escapeHtml(matchingCap.name)}
-            </div>
-        `;
-  } else {
-    item.innerHTML = `
+  item.innerHTML = `
             <img src="${cluster.imageDataUrl}" alt="Cap ${idx + 1}" class="scan-cluster-image">
             <span class="scan-cluster-count">×${cluster.count}</span>
-            <div class="scan-cluster-color" style="background: ${colorHex}"></div>
+            <div class="scan-cluster-color" style="background: ${rgbToHex(cluster.color)}"></div>
         `;
-  }
 
   item.addEventListener('click', () => {
     item.classList.toggle('selected');
@@ -1082,7 +1019,7 @@ function createClusterItem(cluster, idx, isExisting, matchingCap) {
 }
 
 function updateAddButtonState() {
-  const selected = document.querySelectorAll('.scan-cluster-item.selected');
+  const selected = document.querySelectorAll('#scan-results .selected');
   const addBtn = document.getElementById('scan-add-btn');
   addBtn.disabled = selected.length === 0;
   addBtn.textContent = `Add ${selected.length} to Library`;
@@ -1122,52 +1059,26 @@ function resetScanModal() {
 async function addScannedCapsToLibrary() {
   if (!scanResults) return;
 
-  const selectedItems = document.querySelectorAll('.scan-cluster-item.selected');
-  const selectedIds = new Set(Array.from(selectedItems).map(el => parseInt(el.dataset.clusterId)));
-
-  // Get existing beercaps to check for duplicates
-  const existingCaps = getBeercaps();
-  const COLOR_MATCH_THRESHOLD = 30; // Color distance threshold for considering caps as same
-
   let addedCount = 0;
   let mergedCount = 0;
 
-  for (const cluster of scanResults.clusters) {
-    if (!selectedIds.has(cluster.id)) continue;
+  for (const item of document.querySelectorAll('#scan-results .selected')) {
+    const cluster = scanResults.clusters.find(({ id }) => id === Number(item.dataset.clusterId));
+    const capId = chosenCapId(item);
+    // The cap may have been deleted in another tab since the scan
+    const existingCap = capId && getBeercaps().find(b => b.id === capId);
 
-    // Check if a similar color already exists in the library
-    let matchingCap = null;
-    let bestDistance = Infinity;
-
-    for (const existingCap of existingCaps) {
-      const distance = colorDistance(cluster.color, existingCap.color);
-      if (distance < bestDistance && distance < COLOR_MATCH_THRESHOLD) {
-        bestDistance = distance;
-        matchingCap = existingCap;
-      }
-    }
-
-    if (matchingCap) {
-      // Add quantity to existing cap
-      updateBeercap(matchingCap.id, {
-        quantity: matchingCap.quantity + cluster.count
-      });
-      // Update local reference for subsequent matches
-      matchingCap.quantity += cluster.count;
+    if (existingCap) {
+      updateBeercap(capId, { quantity: existingCap.quantity + cluster.count });
       mergedCount++;
     } else {
-      // Add as new cap
-      const beercap = {
+      addBeercap({
         id: generateId(),
         name: `Scanned Cap ${addedCount + 1}`,
         color: cluster.color,
         imageData: cluster.imageDataUrl,
         quantity: cluster.count
-      };
-
-      addBeercap(beercap);
-      // Add to existingCaps for subsequent duplicate checks in this batch
-      existingCaps.push(beercap);
+      });
       addedCount++;
     }
   }
