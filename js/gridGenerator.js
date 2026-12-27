@@ -4,7 +4,7 @@ import { findBestMatch, colorDistance } from './colorUtils.js';
 import { chooseGrid } from './geometry.js';
 import { sampleCellColors } from './imageSampling.js';
 import { runSolverJob } from './solverClient.js';
-import { findCapAngles } from './capRotation.js';
+import { prepareRotation } from './capRotation.js';
 
 /**
  * Calculate the grid that best matches the image's aspect ratio without exceeding the total caps
@@ -135,11 +135,14 @@ export function buildColorCosts(cells, beercaps) {
  * @param {Function} [options.buildPicture] - (cells, beercaps, gridDimensions) => input of
  *     createPictureScore without costs (or a promise for it). If given, the assignment with the
  *     lowest cost is then improved as a whole picture, see pictureSearch.js
- * @param {boolean} [options.rotateCaps] - Turn each cap to the angle that best continues the image.
- *     Grid cells hold it as angle: degrees, clockwise on screen, 0 = cap image as stored
+ * @param {boolean} [options.rotateCaps] - Turn each cap to the angle that best continues the image,
+ *     and let how well it fits then count when choosing its cell, see rotationSolver.js.
+ *     Grid cells hold the angle: degrees, clockwise on screen, 0 = cap image as stored
+ * @param {string} [options.costKind] - What the costs are, so that artwork can be added to them:
+ *     'distance' (like buildColorCosts) or 'oklab' (like buildLegibilityCosts)
  * @returns {Promise<Object>} Mosaic result {grid, usageStats}
  */
-export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null, { buildCosts = buildColorCosts, buildPicture = null, rotateCaps = false } = {}) {
+export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null, { buildCosts = buildColorCosts, buildPicture = null, rotateCaps = false, costKind = 'distance' } = {}) {
     // Helper to yield control to the browser for UI updates
     const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
     const canvas = document.createElement('canvas');
@@ -182,26 +185,22 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
         await yieldToUI();
     }
     
-    const assignments = await runSolverJob(picture ? 'solvePicture' : 'solveByType', {
+    const rotation = rotateCaps ? await prepareRotation(imageData, gridDimensions, beercaps, costKind) : null;
+    const jobName = rotation ? 'solveWithRotation' : picture ? 'solvePicture' : 'solveByType';
+    const solution = await runSolverJob(jobName, {
         costs,
         cellCount: numCells,
         typeCount: beercaps.length,
         capacities,
-        ...(picture && { picture })
+        ...(picture && { picture }),
+        ...(rotation && { rotation })
     }, fraction => {
         if (progressCallback) {
             progressCallback('Optimizing assignments...', 30 + Math.round(fraction * 50));
         }
     });
-    
-    let angles = null;
-    if (rotateCaps) {
-        if (progressCallback) {
-            progressCallback('Rotating caps...', 80);
-            await yieldToUI();
-        }
-        angles = await findCapAngles(imageData, gridDimensions, beercaps, assignments);
-    }
+    const assignments = rotation ? solution.assignment : solution;
+    const angles = rotation ? solution.angles : null;
     
     // Step 4: Build the grid from assignments
     if (progressCallback) {

@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cellCentre } from '../js/geometry.js';
-import { runJob } from '../js/solverJobs.js';
-import { capFeatures, cellFeatures, bestAngle, angleTable, assignedAngles, centreSquare } from '../js/orientation.js';
+import { capFeatures, cellFeatures, bestAngle, angleTable, centreSquare } from '../js/orientation.js';
 
 const RAD = Math.PI / 180;
 const ONE_CELL = { width: 1, height: 1, layout: 'square' };
@@ -154,7 +153,7 @@ for (const layout of ['square', 'hex']) {
     });
 }
 
-test('table, single lookups, assigned caps and worker jobs agree', async () => {
+test('table and single lookups agree', () => {
     const next = random(5);
     const target = makeImage(120, smoothArt(next));
     const capImages = Array.from({ length: 5 }, () => makeImage(64, smoothArt(next)));
@@ -171,15 +170,6 @@ test('table, single lookups, assigned caps and worker jobs agree', async () => {
             assert.equal(table.errors[cell * 5 + cap], Math.fround(error));
         }
     }
-
-    const assignments = Int32Array.from({ length: 16 }, (_, cell) => cell === 3 ? -1 : cell * 3 % 5);
-    const expected = Array.from(assignments, (cap, cell) => cap < 0 ? 0 : table.angles[cell * 5 + cap]);
-    assert.ok(new Set(expected).size > 3);
-    assert.deepEqual(Array.from(assignedAngles(cells, caps, assignments)), expected);
-
-    const payload = structuredClone({ target, gridDimensions, capImages, steps: 16 });
-    assert.deepEqual(Array.from(await runJob('assignedAngles', { ...payload, assignments })), expected);
-    assert.deepEqual(await runJob('angleTable', payload, () => {}), table);
 });
 
 test('cap images are cropped to their centre', () => {

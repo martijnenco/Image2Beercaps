@@ -10,13 +10,16 @@ const MODES = {
     readable: {
         buildCosts: buildLegibilityCosts,
         buildPicture: buildLegibilityPicture,
+        costKind: 'oklab',
         description: 'Gets light and dark right first, so the picture is easier to recognize. Colors can be off.',
         resultNote: 'Optimized for a readable picture: light and dark first, so the color error can be higher than with "Closest colors"'
     },
     closest: {
         buildCosts: buildColorCosts,
-        description: 'Gives every spot the closest cap color, for the lowest total color error.',
-        resultNote: 'Global optimization applied - lowest total color error for your caps'
+        costKind: 'distance',
+        description: 'Goes for the closest cap color in every spot, for a low total color error.',
+        resultNote: 'Global optimization applied - lowest total color error for your caps',
+        rotatedNote: 'Optimized for close colors and for artwork that fits, so the color error can be a little higher than without rotated caps'
     }
 };
 
@@ -50,11 +53,16 @@ export function initMatchingMode() {
 
 /**
  * The currently selected matching
+ * @param {boolean} rotateCaps - Whether caps are rotated
  * @returns {{mode: string, options: Object, resultNote: string}} Mode, options for
  *     generateMosaicOptimized, and a line for the statistics
  */
-export function getMatching() {
+export function getMatching(rotateCaps) {
     const mode = normalizeMatchingMode(document.querySelector('input[name="matching"]:checked')?.value);
-    const { buildCosts, buildPicture, resultNote } = MODES[mode];
-    return { mode, options: { buildCosts, buildPicture }, resultNote };
+    const { buildCosts, buildPicture, costKind, resultNote, rotatedNote = resultNote } = MODES[mode];
+    return {
+        mode,
+        options: { buildCosts, buildPicture, costKind, rotateCaps },
+        resultNote: rotateCaps ? rotatedNote : resultNote
+    };
 }

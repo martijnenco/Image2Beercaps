@@ -490,17 +490,14 @@ async function handleGenerateMosaic() {
   };
 
   // Use setTimeout to allow UI to update, then run async
-  const matching = getMatching();
+  const matching = getMatching(isRotationEnabled());
 
   setTimeout(async () => {
     try {
       const { dimensions } = plan;
 
       // Use optimized algorithm for global matching
-      const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress, {
-        ...matching.options,
-        rotateCaps: isRotationEnabled()
-      });
+      const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress, matching.options);
       currentMosaic = result;
       beercapCodes = createBeercapCodes(beercaps);
 

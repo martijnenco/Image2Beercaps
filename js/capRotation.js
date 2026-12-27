@@ -1,8 +1,7 @@
-// Turns the caps of a finished assignment: loads their images and finds the angles in the worker.
+// Loads what rotationSolver.js needs to turn caps so that they fit the picture.
 // Also holds the "Rotate caps" setting.
 
-import { DEFAULT_ANGLE_STEPS, centreSquare } from './orientation.js';
-import { runSolverJob } from './solverClient.js';
+import { centreSquare } from './orientation.js';
 
 const STORAGE_ROTATE_KEY = 'beercap_rotate_caps';
 
@@ -46,22 +45,20 @@ export async function loadCapPixels(beercaps) {
 }
 
 /**
- * Find the angle at which each assigned cap best continues the target image
+ * Input for placing and turning caps together in the worker
  * @param {ImageData} imageData - Target image
  * @param {Object} gridDimensions - Grid dimensions {width, height, layout, offset}
  * @param {Array} beercaps - Array of beercap objects
- * @param {ArrayLike<number>} assignments - Beercap index per cell
- * @param {number} [steps] - Number of angles to choose from
- * @returns {Promise<Float32Array>} Angle per cell in degrees, clockwise on screen
+ * @param {string} kind - What the costs are, see rotationTable
+ * @returns {Promise<Object>} Input of rotationTable (structured-cloneable)
  */
-export async function findCapAngles(imageData, gridDimensions, beercaps, assignments, steps = DEFAULT_ANGLE_STEPS) {
-    return runSolverJob('assignedAngles', {
+export async function prepareRotation(imageData, gridDimensions, beercaps, kind) {
+    return {
         target: { data: imageData.data, width: imageData.width, height: imageData.height },
         gridDimensions,
         capImages: await loadCapPixels(beercaps),
-        assignments,
-        steps
-    });
+        kind
+    };
 }
 
 /**

@@ -7,6 +7,8 @@
 // The mean color is left out: turning doesn't change it, and the color match already covers it.
 // Errors are squared RGB differences per pixel (all three channels added up), so
 // (difference of mean colors)² + structural error = total squared error over the cap's disc.
+// Other color spaces can be used by passing a conversion; they should be scaled so that greys
+// differ about as much as in RGB, because that is what the smallest worthwhile gain is made for.
 
 import { mapToImage, cellInImage } from './geometry.js';
 
@@ -112,14 +114,25 @@ function samplePolar({ data, width, height }, centreX, centreY, { dx, dy, points
     }
 }
 
+function convertPolar(polar, directions, convert) {
+    for (let ring = 0; ring < RINGS; ring++) {
+        for (let direction = 0; direction < directions; direction++) {
+            const o = ring * CHANNELS * directions + direction;
+            const channels = convert({ r: polar[o], g: polar[o + directions], b: polar[o + 2 * directions] });
+            for (let channel = 0; channel < CHANNELS; channel++) polar[o + channel * directions] = channels[channel];
+        }
+    }
+}
+
 /**
  * Polar features of round areas
  * @param {Array<{image: ImageData, x: number, y: number, radius: number}>} discs - Areas to describe
  * @param {number} steps - Number of angles that will be compared
+ * @param {Function} [convert] - ({r, g, b}) => [three channels to compare instead of RGB]
  * @returns {{data: Float32Array, energy: Float64Array, count: number, steps: number}} Features;
  *     energy is the squared deviation from the mean color, per pixel
  */
-function discFeatures(discs, steps) {
+function discFeatures(discs, steps, convert = null) {
     const { directions, harmonics, size, cos, sin } = polarLayout(steps);
     const data = new Float32Array(discs.length * size * 2);
     const energy = new Float64Array(discs.length);
@@ -133,6 +146,7 @@ function discFeatures(discs, steps) {
             offsetsRadius = radius;
         }
         samplePolar(image, x, y, offsets, directions, polar);
+        if (convert) convertPolar(polar, directions, convert);
 
         const means = [0, 0, 0];
         for (let ring = 0; ring < RINGS; ring++) {
@@ -185,12 +199,13 @@ export function centreSquare(width, height) {
  * Polar features of cap images. The cap is the disc inscribed in the image.
  * @param {Array<ImageData>} images - Square images {data, width, height} of any size
  * @param {number} [steps] - Number of angles to compare, evenly spread over the full turn
+ * @param {Function} [convert] - ({r, g, b}) => [three channels to compare instead of RGB]
  * @returns {Object} Features for bestAngle and angleTable (structured-cloneable)
  */
-export function capFeatures(images, steps = DEFAULT_ANGLE_STEPS) {
+export function capFeatures(images, steps = DEFAULT_ANGLE_STEPS, convert = null) {
     return discFeatures(images.map(image => ({
         image, x: image.width / 2, y: image.height / 2, radius: image.width / 2
-    })), steps);
+    })), steps, convert);
 }
 
 /**
@@ -198,9 +213,10 @@ export function capFeatures(images, steps = DEFAULT_ANGLE_STEPS) {
  * @param {ImageData} imageData - Target image
  * @param {Object} gridDimensions - Grid dimensions {width, height, layout, offset}, as for sampleCellColors
  * @param {number} [steps] - Number of angles; must be the same as for the caps
+ * @param {Function} [convert] - As for capFeatures; the color space must be the same as for the caps
  * @returns {Object} Features of the cells, row by row
  */
-export function cellFeatures(imageData, { width: cols, height: rows, layout, offset }, steps = DEFAULT_ANGLE_STEPS) {
+export function cellFeatures(imageData, { width: cols, height: rows, layout, offset }, steps = DEFAULT_ANGLE_STEPS, convert = null) {
     const mapping = mapToImage({ cols, rows, layout }, imageData.width, imageData.height, offset);
     const discs = [];
     for (let row = 0; row < rows; row++) {
@@ -208,7 +224,7 @@ export function cellFeatures(imageData, { width: cols, height: rows, layout, off
             discs.push({ image: imageData, ...cellInImage(mapping, row, col) });
         }
     }
-    return discFeatures(discs, steps);
+    return discFeatures(discs, steps, convert);
 }
 
 /** Returns a function (cell, cap) that sets result.angle and result.error */
@@ -316,24 +332,4 @@ export function angleTable(cells, caps, onProgress = () => {}) {
     }
     onProgress(1);
     return { angles, errors };
-}
-
-/**
- * Best angle of the cap assigned to each cell
- * @param {Object} cells - Result of cellFeatures
- * @param {Object} caps - Result of capFeatures
- * @param {ArrayLike<number>} assignments - Cap index per cell; other values mean no cap
- * @returns {Float32Array} Angle per cell, 0 where there is no cap
- */
-export function assignedAngles(cells, caps, assignments) {
-    const angles = new Float32Array(cells.count);
-    const result = { angle: 0, error: 0 };
-    const match = createMatcher(cells, caps, result);
-    for (let cell = 0; cell < cells.count; cell++) {
-        const cap = assignments[cell];
-        if (!(cap >= 0 && cap < caps.count)) continue;
-        match(cell, cap);
-        angles[cell] = result.angle;
-    }
-    return angles;
 }

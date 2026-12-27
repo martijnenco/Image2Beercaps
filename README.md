@@ -106,7 +106,7 @@ The app uses an **exact assignment solver** to find the globally optimal assignm
 Use the reference grid with letter codes (A, B, C...) to know exactly which beercap goes where. Export as PNG for visual reference or CSV for a spreadsheet view.
 
 ### Rotated Caps
-With **Rotate caps to fit the picture** switched on, each cap is turned (in steps of 15°) to the angle at which its artwork best continues the image. This happens after the caps are placed, so it doesn't change which cap goes where. Caps stay upright where turning them makes no real difference. The preview and the PNG show the turned caps.
+With **Rotate caps to fit the picture** switched on, each cap is turned (in steps of 15°) to the angle at which its artwork best continues the image. How well the turned artwork fits also counts, a little, when choosing which cap goes where: a cap that is half dark and half light can move to an edge in the image, and plain caps are preferred in plain areas. That makes outlines sharper up close, while colors can be slightly further off. Caps stay upright where turning them makes no real difference. The preview and the PNG show the turned caps.
 
 To build it:
 
@@ -151,6 +151,8 @@ The cost depends on the matching you choose:
 
 - **Readable picture** (default): mostly the difference in lightness, with hue counting less. The image's tones are first stretched or squeezed to the range from dark to light that your caps can show.
 - **Closest colors**: the perceptually weighted color distance.
+
+With rotated caps, a share of the difference between the cap's artwork at its best angle and the image under it is added.
 
 **Readable picture** then goes one step further. It scores the mosaic as a whole and swaps caps between cells, or for spare ones, as long as that makes the picture better. The score adds up:
 
@@ -244,7 +246,7 @@ image2beercaps/
 │   ├── capGrouping.js       # Groups equal caps and finds them in the library
 │   ├── capMatcher.js        # Compares the artwork of two caps
 │   ├── capOutlines.js       # Fits camera angle and cap outlines to a photo
-│   ├── capRotation.js       # Rotates the caps of a mosaic, and its setting
+│   ├── capRotation.js       # Loads cap images for rotation, and its setting
 │   ├── colorUtils.js        # Color extraction & matching
 │   ├── cropper.js           # Circle crop maths and cap position guess
 │   ├── cropperUI.js         # Crop step in the Add Beercap window
@@ -264,6 +266,7 @@ image2beercaps/
 │   ├── orientation.js       # Best angle of a cap in a cell
 │   ├── pictureScore.js      # Score of a whole mosaic for "Readable picture"
 │   ├── pictureSearch.js     # Improves that score by swapping caps
+│   ├── rotationSolver.js    # Places and turns caps together
 │   ├── scanMatching.js      # Library matches in the scan results
 │   ├── scanner.js           # Beercap photo detection & clustering
 │   ├── solverClient.js      # Runs solver jobs in the worker, or directly as fallback
