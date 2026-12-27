@@ -1327,7 +1327,24 @@ h4 {
 }
 
 .reference-table.hex-layout td:not(.spacer) {
+  border: none;
   border-radius: 50%;
+}
+
+/* The spacer leaves half a cell of room; rows without offset move into it */
+.reference-table.hex-layout tr:not(.offset-row) td:not(.spacer) {
+  transform: translateX(-50%);
+}
+
+/* Table borders don't stick; this keeps scrolled caps from showing through beside the row numbers */
+.reference-table.hex-layout th:first-child {
+  outline: 1px solid var(--border-color);
+}
+
+/* Column numbers sit between the positions of both kinds of rows */
+.reference-table.hex-layout tr:first-child th:not(.spacer):not(:first-child) {
+  border: none;
+  transform: translateX(-25%);
 }
 
 .reference-table.hex-layout .offset-row td:not(.spacer):not(:first-child) {

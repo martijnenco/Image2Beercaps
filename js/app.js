@@ -769,7 +769,8 @@ function handleDownloadCsv() {
 
   const csv = mosaicToCSV(currentMosaic.grid, beercapCodes, getBeercaps());
 
-  const blob = new Blob([csv], { type: 'text/csv' });
+  // The byte order mark makes Excel read the file as UTF-8
+  const blob = new Blob(['\uFEFF', csv], { type: 'text/csv' });
   const link = document.createElement('a');
   link.download = 'beercap-mosaic.csv';
   link.href = URL.createObjectURL(blob);
