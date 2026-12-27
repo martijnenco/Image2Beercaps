@@ -2,7 +2,7 @@
 
 import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount, initStorage, whenSaved, getTargetImage, saveTargetImage, clearTargetImage, getLayout, saveLayout } from './storage.js';
 import { extractAverageColor, rgbToHex, getContrastColor } from './colorUtils.js';
-import { generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend } from './gridGenerator.js';
+import { generateMosaic, generateMosaicOptimized, createBeercapCodes, generateLegend } from './gridGenerator.js';
 import { cellCentre, mosaicSize } from './geometry.js';
 import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
 import { setupTargetSize } from './targetSizeControl.js';
@@ -11,6 +11,8 @@ import { startCamera, stopCamera, scanImage, drawScanPreview } from './scanner.j
 import { centreSquare } from './orientation.js';
 import { setupRotationSetting, isRotationEnabled } from './capRotation.js';
 import { chosenCapId, createMatchRow, findInLibrary } from './scanMatching.js';
+import { markTurnedCaps, addLegendPictures } from './angleMarks.js';
+import { mosaicToCSV } from './csvExport.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
 import { setupLibraryTransfer } from './libraryTransferUi.js';
@@ -669,6 +671,7 @@ function renderReferenceGrid(grid, codes, dimensions = {}) {
 
   referenceGrid.innerHTML = '';
   referenceGrid.appendChild(table);
+  markTurnedCaps(referenceGrid, grid);
 }
 
 function renderLegend(beercaps, codes) {
@@ -681,6 +684,7 @@ function renderLegend(beercaps, codes) {
             <span class="legend-name">${escapeHtml(item.name)}</span>
         </div>
     `).join('');
+  addLegendPictures(legendContainer, legend);
 }
 
 function renderStats(stats, plan, matchingNote) {
@@ -763,14 +767,9 @@ function handleDownloadPng() {
 function handleDownloadCsv() {
   if (!currentMosaic || !beercapCodes) return;
 
-  const csv = gridToCSV(currentMosaic.grid, beercapCodes);
+  const csv = mosaicToCSV(currentMosaic.grid, beercapCodes, getBeercaps());
 
-  // Add legend to CSV
-  const beercaps = getBeercaps();
-  const legendCsv = '\n\nLEGEND\nCode,Name,Color\n' +
-    beercaps.map(b => `${beercapCodes.get(b.id)},${b.name},${rgbToHex(b.color)}`).join('\n');
-
-  const blob = new Blob([csv + legendCsv], { type: 'text/csv' });
+  const blob = new Blob([csv], { type: 'text/csv' });
   const link = document.createElement('a');
   link.download = 'beercap-mosaic.csv';
   link.href = URL.createObjectURL(blob);

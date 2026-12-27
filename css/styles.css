@@ -1380,6 +1380,109 @@ h4 {
   color: var(--text-secondary);
 }
 
+/* How to turn the caps */
+.angle-note {
+  display: none;
+  margin-bottom: 1rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.has-turned-caps .angle-note {
+  display: block;
+}
+
+.reference-table td {
+  position: relative;
+}
+
+/* Wide grids scroll instead of squeezing the marks into the next cell */
+.has-turned-caps .reference-table th:not(.spacer),
+.has-turned-caps .reference-table td:not(.spacer) {
+  min-width: 28px;
+}
+
+.cap-top-mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  pointer-events: none;
+}
+
+.cap-top-mark::before,
+.has-turned-caps .legend-picture::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 5px;
+  margin-left: -1px;
+  border-left: 2px solid currentColor;
+}
+
+.legend-picture {
+  position: relative;
+  flex: none;
+}
+
+.legend-picture img {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.has-turned-caps .legend-picture {
+  padding-top: 6px;
+}
+
+/* Printing the reference grid */
+@media print {
+  body:has(#reference-panel.active) .app-container > :not(#output-section),
+  body:has(#reference-panel.active) .output-header,
+  body:has(#reference-panel.active) .app-footer {
+    display: none;
+  }
+
+  .output-section,
+  .reference-container {
+    overflow: visible;
+    max-height: none;
+  }
+
+  .output-section {
+    border: none;
+  }
+
+  /* Browsers cut off grids that are much wider than the page */
+  .reference-table {
+    zoom: min(1, calc(33 / var(--columns, 1)));
+  }
+
+  .reference-table th {
+    position: static;
+  }
+
+  .has-turned-caps .legend-picture::before {
+    border-color: #000;
+  }
+
+  .reference-table tr,
+  .legend-item {
+    break-inside: avoid;
+  }
+
+  .reference-table td,
+  .legend-color {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
 /* Stats Panel */
 .stats-summary {
   display: flex;

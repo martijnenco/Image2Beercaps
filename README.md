@@ -107,6 +107,23 @@ Use the reference grid with letter codes (A, B, C...) to know exactly which beer
 ### Rotated Caps
 With **Rotate caps to fit the picture** switched on, each cap is turned (in steps of 15°) to the angle at which its artwork best continues the image. This happens after the caps are placed, so it doesn't change which cap goes where. Caps stay upright where turning them makes no real difference. The preview and the PNG show the turned caps.
 
+To build it:
+
+- **Reference grid**: a small line in a cell shows where the top of the cap goes. Hover over the cell for the angle. No line means the cap isn't turned. The grid can be printed from the browser while its tab is open.
+- **Legend**: shows a picture of each cap with its top marked. All angles start from this picture.
+- **CSV**: see below.
+
+Angles are in degrees clockwise: 90 = the top points right, 180 = down, 270 = left. You don't need to be exact; being off by one 15° step does no harm.
+
+### CSV File
+The file has these parts, separated by an empty line:
+
+1. The grid of cap codes, one line per row of the mosaic. `-` is an empty place.
+2. `ANGLES`, a line of explanation, and a second grid of the same shape with the degrees to turn each cap (0 = as pictured). This part is left out if no cap is turned.
+3. `LEGEND`, a header line, and the code, name and color of each cap.
+
+Cap names that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) get an apostrophe in front.
+
 ## The Algorithm
 
 Unlike simple greedy approaches that pick the best available cap for each position sequentially (leading to poor matches at the end), this app uses **global optimization**:
@@ -225,6 +242,8 @@ image2beercaps/
 │   ├── imageSampling.js # Target color under each cap
 │   ├── orientation.js  # Best angle of a cap in a cell
 │   ├── capRotation.js  # Rotates the caps of a mosaic, and its setting
+│   ├── angleMarks.js   # Shows in the grid and legend how to turn the caps
+│   ├── csvExport.js    # CSV file
 │   ├── typeSolver.js   # Exact assignment solver (one column per cap type)
 │   ├── solverClient.js # Runs solver jobs in the worker, or directly as fallback
 │   ├── solverWorker.js # Background worker
