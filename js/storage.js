@@ -20,16 +20,34 @@ export function getBeercaps() {
 }
 
 /**
- * Save all beercaps to storage
+ * Replace the whole library in one step. If this throws, the old library is still in place.
+ * @param {Array} beercaps - Array of beercap objects
+ * @throws {Error} When the browser refuses; see isStorageFullError
+ */
+export function replaceBeercaps(beercaps) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(beercaps));
+}
+
+/**
+ * Whether an error from saving means that there is no room left
+ * @param {Error} e
+ * @returns {boolean}
+ */
+export function isStorageFullError(e) {
+    return e?.name === 'QuotaExceededError' || e?.name === 'NS_ERROR_DOM_QUOTA_REACHED';
+}
+
+/**
+ * Save all beercaps to storage, telling the user if there is no room
  * @param {Array} beercaps - Array of beercap objects
  */
 export function saveBeercaps(beercaps) {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(beercaps));
+        replaceBeercaps(beercaps);
     } catch (e) {
         console.error('Error saving to localStorage:', e);
         // Handle quota exceeded error
-        if (e.name === 'QuotaExceededError') {
+        if (isStorageFullError(e)) {
             alert('Storage quota exceeded. Try removing some beercaps or using smaller images.');
         }
     }

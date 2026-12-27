@@ -226,6 +226,8 @@
                     center.</p>
                   <p><strong>Scan multiple:</strong> Photograph many caps at once on a contrasting surface. The scanner
                     auto-detects and groups duplicates.</p>
+                  <p><strong>Export / Import:</strong> Your library is only kept in this browser. Export it as a zip for
+                    backup or to use it on another device.</p>
                   <p class="popover-tip">💡 More color variety = better mosaics!</p>
                 </div>
               </div>
@@ -235,6 +237,9 @@
                 </span>
                 <button id="add-beercap-btn" class="btn btn-primary btn-sm">+ Add</button>
                 <button id="scan-beercaps-btn" class="btn btn-secondary btn-sm">📷 Scan</button>
+                <button id="export-library-btn" class="btn btn-secondary btn-sm">Export</button>
+                <button id="import-library-btn" class="btn btn-secondary btn-sm">Import</button>
+                <input type="file" id="import-library-input" class="hidden" accept=".zip,.json,application/zip,application/json" aria-label="Library file to import">
                 <button id="clear-library-btn" class="btn btn-danger btn-sm">Clear</button>
               </div>
             </div>
@@ -429,6 +434,31 @@
         </div>
         <div id="progress-text" class="progress-text">Initializing...</div>
         <div id="progress-percent" class="progress-percent">0%</div>
+      </div>
+    </div>
+
+    <!-- Import Library Modal -->
+    <div id="import-modal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 class="modal-title">Import Library</h3>
+          <button id="import-modal-close" class="modal-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p id="import-overview" class="import-overview"></p>
+          <label class="import-option">
+            <input type="radio" name="import-mode" value="merge">
+            <span><strong>Merge</strong><span id="import-merge-summary"></span></span>
+          </label>
+          <label class="import-option">
+            <input type="radio" name="import-mode" value="replace">
+            <span><strong>Replace</strong><span id="import-replace-summary"></span></span>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="import-cancel" class="btn btn-secondary">Cancel</button>
+          <button id="import-confirm" class="btn btn-primary">Import</button>
+        </div>
       </div>
     </div>
 

@@ -453,7 +453,50 @@ h4 {
 /* Beercap Library */
 .library-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.panel-header:has(.library-actions) {
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.import-overview {
+  margin-bottom: 1rem;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.import-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.import-option:has(input:checked) {
+  border-color: var(--accent-primary);
+}
+
+.import-option input {
+  margin-top: 0.3rem;
+  accent-color: var(--accent-primary);
+}
+
+.import-option strong,
+.import-option span span {
+  display: block;
+}
+
+.import-option span span {
+  color: var(--text-secondary);
 }
 
 .beercap-list {
