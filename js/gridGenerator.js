@@ -3,147 +3,7 @@
 import { findBestMatch, colorDistance } from './colorUtils.js';
 import { chooseGrid } from './geometry.js';
 import { sampleCellColors } from './imageSampling.js';
-import { initWasm, hungarianWasm, isWasmReady } from './wasmLoader.js';
-import { initGpu, isGpuReady, solveMosaicAssignmentGPU, hungarianGPU } from './gpuSolver.js';
-
-// Initialize GPU and WASM acceleration on module load
-let wasmInitialized = false;
-let gpuInitialized = false;
-
-initGpu().then(success => {
-    gpuInitialized = success;
-});
-
-initWasm().then(success => {
-    wasmInitialized = success;
-});
-
-/**
- * Hungarian Algorithm / Linear Assignment - tries GPU first, then WASM, falls back to JavaScript
- * @param {number[][]} costMatrix - 2D cost matrix
- * @returns {Promise<number[]>|number[]} Assignment array where result[i] = j means worker i is assigned to job j
- */
-export async function hungarianAlgorithm(costMatrix) {
-    // Try WebGPU compute shader implementation first (fastest)
-    if (isGpuReady()) {
-        try {
-            const result = await hungarianGPU(costMatrix);
-            if (result && result.length > 0) {
-                return result;
-            }
-        } catch (gpuError) {
-            console.warn('GPU Hungarian solver failed, falling back to WASM/JS:', gpuError);
-        }
-    }
-
-    // Try WASM implementation (much faster than JS)
-    if (isWasmReady()) {
-        const result = hungarianWasm(costMatrix);
-        if (result !== null) {
-            return result;
-        }
-    }
-    
-    // Fall back to JavaScript implementation
-    return hungarianAlgorithmJS(costMatrix);
-}
-
-/**
- * Hungarian Algorithm (Kuhn-Munkres) for optimal assignment - JavaScript fallback
- * Finds the minimum cost assignment between workers (cells) and jobs (beercap slots)
- * 
- * @param {number[][]} costMatrix - 2D cost matrix where costMatrix[i][j] is the cost of assigning job j to worker i
- * @returns {number[]} Assignment array where result[i] = j means worker i is assigned to job j
- */
-function hungarianAlgorithmJS(costMatrix) {
-    const n = costMatrix.length;
-    const m = costMatrix[0].length;
-    
-    // We need a square matrix for the algorithm, pad if necessary
-    const size = Math.max(n, m);
-    const cost = [];
-    
-    // Create padded cost matrix
-    for (let i = 0; i < size; i++) {
-        cost[i] = [];
-        for (let j = 0; j < size; j++) {
-            if (i < n && j < m) {
-                cost[i][j] = costMatrix[i][j];
-            } else {
-                cost[i][j] = 0; // Padding with zeros (dummy assignments)
-            }
-        }
-    }
-    
-    // u and v are potentials for rows and columns
-    const u = new Array(size + 1).fill(0);
-    const v = new Array(size + 1).fill(0);
-    // p[j] = row assigned to column j (1-indexed, 0 means unassigned)
-    const p = new Array(size + 1).fill(0);
-    // way[j] = previous column in augmenting path
-    const way = new Array(size + 1).fill(0);
-    
-    for (let i = 1; i <= size; i++) {
-        // Start augmenting path from row i
-        p[0] = i;
-        let j0 = 0; // Current column (0 is virtual)
-        
-        const minv = new Array(size + 1).fill(Infinity);
-        const used = new Array(size + 1).fill(false);
-        
-        // Find augmenting path
-        do {
-            used[j0] = true;
-            const i0 = p[j0];
-            let delta = Infinity;
-            let j1 = 0;
-            
-            for (let j = 1; j <= size; j++) {
-                if (!used[j]) {
-                    // cost[i0-1][j-1] because our cost matrix is 0-indexed
-                    const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
-                    if (cur < minv[j]) {
-                        minv[j] = cur;
-                        way[j] = j0;
-                    }
-                    if (minv[j] < delta) {
-                        delta = minv[j];
-                        j1 = j;
-                    }
-                }
-            }
-            
-            // Update potentials
-            for (let j = 0; j <= size; j++) {
-                if (used[j]) {
-                    u[p[j]] += delta;
-                    v[j] -= delta;
-                } else {
-                    minv[j] -= delta;
-                }
-            }
-            
-            j0 = j1;
-        } while (p[j0] !== 0);
-        
-        // Reconstruct path
-        do {
-            const j1 = way[j0];
-            p[j0] = p[j1];
-            j0 = j1;
-        } while (j0 !== 0);
-    }
-    
-    // Build result: assignment[i] = j means row i is assigned to column j
-    const assignment = new Array(n).fill(-1);
-    for (let j = 1; j <= size; j++) {
-        if (p[j] > 0 && p[j] <= n && j <= m) {
-            assignment[p[j] - 1] = j - 1;
-        }
-    }
-    
-    return assignment;
-}
+import { runSolverJob } from './solverClient.js';
 
 /**
  * Calculate the grid that best matches the image's aspect ratio without exceeding the total caps
@@ -242,16 +102,36 @@ export function generateMosaic(targetImage, beercaps, gridDimensions) {
 }
 
 /**
- * Generate mosaic using global optimization (Hungarian algorithm)
- * Finds the optimal assignment that minimizes total color distance
+ * Default cost table: color distance between every cell and every cap type
+ * @param {Array} cells - Cells {row, col, color}, row by row
+ * @param {Array} beercaps - Array of beercap objects with color
+ * @returns {Float64Array} Costs, indexed [cell * beercaps.length + type]
+ */
+export function buildColorCosts(cells, beercaps) {
+    const costs = new Float64Array(cells.length * beercaps.length);
+    let k = 0;
+    for (const cell of cells) {
+        for (const beercap of beercaps) {
+            costs[k++] = colorDistance(cell.color, beercap.color);
+        }
+    }
+    return costs;
+}
+
+/**
+ * Generate mosaic using global optimization
+ * Finds the assignment of caps to cells with the lowest total cost
  * 
  * @param {HTMLImageElement} targetImage - Target image element
  * @param {Array} beercaps - Array of beercap objects with color and quantity
  * @param {Object} gridDimensions - Grid dimensions {width, height, layout}
  * @param {Function} progressCallback - Optional callback for progress updates
+ * @param {Object} [options]
+ * @param {Function} [options.buildCosts] - (cells, beercaps) => cost table (or a promise for one),
+ *     laid out like buildColorCosts; any finite numbers, lower = better
  * @returns {Promise<Object>} Mosaic result {grid, usageStats}
  */
-export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null) {
+export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null, { buildCosts = buildColorCosts } = {}) {
     // Helper to yield control to the browser for UI updates
     const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
     const canvas = document.createElement('canvas');
@@ -273,73 +153,38 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
     
     const cellColors = sampleCellColors(imageData, gridDimensions);
     
-    // Step 2: Expand beercap inventory into individual slots
+    // Step 2: Cost of every cap type in every cell
     if (progressCallback) {
-        progressCallback('Expanding inventory...', 20);
+        progressCallback('Comparing caps...', 20);
         await yieldToUI();
     }
     
-    const capSlots = [];
-    beercaps.forEach(beercap => {
-        for (let i = 0; i < beercap.quantity; i++) {
-            capSlots.push({
-                id: beercap.id,
-                name: beercap.name,
-                color: beercap.color,
-                imageData: beercap.imageData
-            });
+    const capacities = beercaps.map(b => Math.max(0, Math.ceil(Number(b.quantity) || 0)));
+    const totalCaps = capacities.reduce((sum, count) => sum + count, 0);
+    if (totalCaps < numCells) {
+        console.warn(`Not enough beercaps: ${totalCaps} available, ${numCells} needed`);
+    }
+    
+    const costs = await buildCosts(cellColors, beercaps);
+    
+    // Step 3: Optimal assignment, as a beercap index per cell
+    if (progressCallback) {
+        progressCallback('Optimizing assignments...', 30);
+        await yieldToUI();
+    }
+    
+    const assignments = await runSolverJob('solveByType', {
+        costs,
+        cellCount: numCells,
+        typeCount: beercaps.length,
+        capacities
+    }, fraction => {
+        if (progressCallback) {
+            progressCallback('Optimizing assignments...', 30 + Math.round(fraction * 50));
         }
     });
     
-    // Ensure we have enough caps
-    if (capSlots.length < numCells) {
-        console.warn(`Not enough beercaps: ${capSlots.length} available, ${numCells} needed`);
-    }
-    
-    let assignments = null;
-    let costMatrix = null;
-
-    // Step 3 & 4: Optimal Assignment using GPU (with fallback to CPU WASM / JS)
-    if (isGpuReady()) {
-        if (progressCallback) {
-            progressCallback('GPU acceleration active: optimizing assignments...', 35);
-            await yieldToUI();
-        }
-        try {
-            const rawCellColors = cellColors.map(c => c.color);
-            const rawCapColors = capSlots.map(c => c.color);
-            assignments = await solveMosaicAssignmentGPU(rawCellColors, rawCapColors, {}, progressCallback);
-        } catch (gpuError) {
-            console.warn('WebGPU assignment failed, falling back to CPU/WASM:', gpuError);
-            assignments = null;
-        }
-    }
-
-    if (!assignments) {
-        // Fallback: Build cost matrix on CPU
-        if (progressCallback) {
-            progressCallback('Building cost matrix (CPU)...', 30);
-            await yieldToUI();
-        }
-        
-        costMatrix = [];
-        for (let i = 0; i < numCells; i++) {
-            costMatrix[i] = [];
-            for (let j = 0; j < capSlots.length; j++) {
-                costMatrix[i][j] = colorDistance(cellColors[i].color, capSlots[j].color);
-            }
-        }
-        
-        // Run Hungarian algorithm (WASM or JS)
-        if (progressCallback) {
-            progressCallback('Optimizing assignments (CPU)...', 50);
-            await yieldToUI();
-        }
-        
-        assignments = await hungarianAlgorithm(costMatrix);
-    }
-    
-    // Step 5: Build the grid from assignments
+    // Step 4: Build the grid from assignments
     if (progressCallback) {
         progressCallback('Building mosaic grid...', 80);
         await yieldToUI();
@@ -354,10 +199,9 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
         const gridRow = [];
         for (let col = 0; col < gridDimensions.width; col++) {
             const cellIndex = row * gridDimensions.width + col;
-            const slotIndex = assignments[cellIndex];
+            const cap = beercaps[assignments[cellIndex]];
             
-            if (slotIndex >= 0 && slotIndex < capSlots.length) {
-                const cap = capSlots[slotIndex];
+            if (cap) {
                 usageCount.set(cap.id, (usageCount.get(cap.id) || 0) + 1);
                 
                 gridRow.push({
@@ -385,7 +229,7 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
         grid.push(gridRow);
     }
     
-    // Step 6: Calculate usage statistics
+    // Step 5: Calculate usage statistics
     if (progressCallback) {
         progressCallback('Calculating statistics...', 95);
         await yieldToUI();
@@ -409,13 +253,9 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
     // Calculate total color error for comparison
     let totalError = 0;
     for (let i = 0; i < numCells; i++) {
-        const slotIndex = assignments[i];
-        if (slotIndex >= 0 && slotIndex < capSlots.length) {
-            if (costMatrix) {
-                totalError += costMatrix[i][slotIndex];
-            } else {
-                totalError += colorDistance(cellColors[i].color, capSlots[slotIndex].color);
-            }
+        const cap = beercaps[assignments[i]];
+        if (cap) {
+            totalError += colorDistance(cellColors[i].color, cap.color);
         }
     }
     usageStats.totalColorError = totalError;
