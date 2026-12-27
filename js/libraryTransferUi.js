@@ -50,8 +50,9 @@ export function setupLibraryTransfer(onLibraryChanged) {
         const mode = modal.querySelector('input[name="import-mode"]:checked').value;
         confirmBtn.disabled = true;
         try {
-            // Read the library again: it may have changed in another tab since the summary
-            await replaceBeercaps(planImport(await getBeercaps(), incoming, mode).caps);
+            // Plan again with the stored library: it may have changed in another tab since the summary
+            const library = incoming;
+            await replaceBeercaps(current => planImport(current, library, mode).caps);
             close();
             onLibraryChanged();
         } catch (e) {

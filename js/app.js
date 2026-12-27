@@ -1,6 +1,6 @@
 // Main application logic
 
-import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount } from './storage.js';
+import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount, initStorage, whenSaved, getTargetImage, saveTargetImage, clearTargetImage, getLayout, saveLayout } from './storage.js';
 import { extractAverageColor, rgbToHex, getContrastColor, colorDistance } from './colorUtils.js';
 import { calculateGridDimensions, generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend } from './gridGenerator.js';
 import { cellCentre, mosaicSize } from './geometry.js';
@@ -44,14 +44,11 @@ const downloadCsvBtn = document.getElementById('download-csv-btn');
 const totalCapsDisplay = document.getElementById('total-caps');
 const clearLibraryBtn = document.getElementById('clear-library-btn');
 
-// LocalStorage keys
-const STORAGE_LAYOUT_KEY = 'beercap_layout';
-const STORAGE_TARGET_IMAGE_KEY = 'beercap_target_image';
-
 // Initialize application
 document.addEventListener('DOMContentLoaded', init);
 
-function init() {
+async function init() {
+  await initStorage(refreshLibrary);
   loadBeercapLibrary();
   loadSavedLayout();
   loadSavedTargetImage();
@@ -61,7 +58,7 @@ function init() {
 
 // Load saved layout setting
 function loadSavedLayout() {
-  const savedLayout = localStorage.getItem(STORAGE_LAYOUT_KEY);
+  const savedLayout = getLayout();
   if (savedLayout && (savedLayout === 'square' || savedLayout === 'hex')) {
     currentLayout = savedLayout;
     const radioBtn = document.getElementById(savedLayout === 'hex' ? 'layout-hex' : 'layout-square');
@@ -69,14 +66,9 @@ function loadSavedLayout() {
   }
 }
 
-// Save layout setting
-function saveLayout(layout) {
-  localStorage.setItem(STORAGE_LAYOUT_KEY, layout);
-}
-
 // Load saved target image
 function loadSavedTargetImage() {
-  const savedImageData = localStorage.getItem(STORAGE_TARGET_IMAGE_KEY);
+  const savedImageData = getTargetImage();
   if (savedImageData) {
     const img = new Image();
     img.onload = () => {
@@ -89,19 +81,9 @@ function loadSavedTargetImage() {
     };
     img.onerror = () => {
       // Clear invalid saved image
-      localStorage.removeItem(STORAGE_TARGET_IMAGE_KEY);
+      clearTargetImage();
     };
     img.src = savedImageData;
-  }
-}
-
-// Save target image
-function saveTargetImage(imageDataUrl) {
-  try {
-    localStorage.setItem(STORAGE_TARGET_IMAGE_KEY, imageDataUrl);
-  } catch (e) {
-    // Handle quota exceeded - image might be too large
-    console.warn('Could not save target image to localStorage:', e.message);
   }
 }
 
@@ -183,6 +165,23 @@ function getLayoutType() {
 function loadBeercapLibrary() {
   const beercaps = getBeercaps();
   renderBeercapList(beercaps);
+}
+
+// Show the library again after it changed in another tab or a change could not be saved
+function refreshLibrary() {
+  updateTotalCaps();
+  updateGridInfo();
+  const editing = document.activeElement;
+  if (editing?.matches('input') && beercapList.contains(editing)) {
+    // Do not remove the field someone is typing in
+    editing.addEventListener('blur', refreshLibraryLater, { once: true });
+  } else {
+    loadBeercapLibrary();
+  }
+}
+
+function refreshLibraryLater() {
+  setTimeout(refreshLibrary);
 }
 
 function renderBeercapList(beercaps) {
@@ -388,7 +387,7 @@ function handleTargetImageUpload(e) {
       targetImagePlaceholder.classList.add('hidden');
       updateGridInfo();
       generateBtn.disabled = false;
-      // Save to localStorage for persistence
+      // Save for persistence
       saveTargetImage(imageDataUrl);
     };
     img.src = imageDataUrl;
@@ -1111,6 +1110,8 @@ async function addScannedCapsToLibrary() {
 
   // Close modal
   closeScanModal();
+
+  if (!await whenSaved()) return;
 
   // Show success message
   let message = '';

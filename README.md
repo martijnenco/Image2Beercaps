@@ -217,7 +217,9 @@ image2beercaps/
 │   ├── zip.js          # Zip reader and writer
 │   ├── imageFormat.js  # Image type and size from file contents
 │   ├── escapeHtml.js   # Makes text safe for HTML
-│   ├── storage.js      # LocalStorage persistence
+│   ├── storage.js      # Saves and loads the library and target image
+│   ├── libraryStore.js # Library in memory, changes saved in order
+│   ├── storageBackends.js # IndexedDB and LocalStorage, moves over old data
 │   ├── gpuSolver.js    # Old WebGPU solver (unused)
 │   └── wasmLoader.js   # Old WASM solver loader (unused)
 ├── test/               # Unit tests, run with `node --test`
@@ -252,7 +254,7 @@ Works in all modern browsers (Chrome, Edge, Safari, Firefox). If module workers 
 | Optimization | Exact transportation solver (successive shortest paths) in a Web Worker |
 | Cap Detection | Edge-based circle detection (Sobel + Hough-like) |
 | Similarity Clustering | Color histogram comparison (Bhattacharyya) |
-| Storage | Browser LocalStorage |
+| Storage | Browser IndexedDB (LocalStorage if that is not available) |
 | Styling | CSS Custom Properties (variables) |
 
 ## Performance

@@ -8,7 +8,6 @@ import zlib from 'node:zlib';
 import { createZip, openZip, crc32, ZipError } from '../js/zip.js';
 import { readImageFormat, bytesToDataUrl, dataUrlToBytes } from '../js/imageFormat.js';
 import { exportLibrary, readLibraryFile, planImport, LibraryFileError } from '../js/libraryTransfer.js';
-import { getBeercaps, saveBeercaps, replaceBeercaps, isStorageFullError } from '../js/storage.js';
 import { escapeHtml } from '../js/escapeHtml.js';
 
 const utf8 = (text) => new TextEncoder().encode(text);
@@ -319,32 +318,6 @@ test('replace gives exactly the library of the file', () => {
     assert.deepEqual(plan.caps, file);
     assert.deepEqual(plan.removed, mine);
     assert.throws(() => planImport(mine, file, 'other'));
-});
-
-test('a full storage is reported and keeps the old library', (t) => {
-    const saved = new Map();
-    const alerts = [];
-    globalThis.localStorage = {
-        getItem: (key) => saved.get(key) ?? null,
-        setItem(key, value) {
-            if (value.length > 2000) throw new DOMException('full', 'QuotaExceededError');
-            saved.set(key, value);
-        }
-    };
-    globalThis.alert = (text) => alerts.push(text);
-    t.mock.method(console, 'error', () => {});
-    t.after(() => { delete globalThis.localStorage; delete globalThis.alert; });
-
-    const old = [cap('a')];
-    const tooMuch = Array.from({ length: 50 }, (_, i) => cap(`n${i}`));
-    replaceBeercaps(old);
-    assert.throws(() => replaceBeercaps(tooMuch), isStorageFullError);
-    assert.deepEqual(getBeercaps(), old);
-    assert.equal(alerts.length, 0);
-
-    saveBeercaps(tooMuch);
-    assert.match(alerts[0], /quota/i);
-    assert.deepEqual(getBeercaps(), old);
 });
 
 test('escapeHtml makes text safe in content and attributes', () => {

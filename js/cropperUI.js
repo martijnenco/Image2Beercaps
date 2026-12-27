@@ -1,6 +1,6 @@
 // Crop step for manually added beercaps: move and zoom a photo behind a round frame
 
-import { BEERCAP_MAX_SIZE } from './colorUtils.js';
+import { capImageSize } from './colorUtils.js';
 import {
     centredCircle, clampCircle, guessCapCircle, radiusToZoom, zoomToRadius
 } from './cropper.js';
@@ -51,7 +51,7 @@ export function createCropper(container) {
     async function crop() {
         await loading;
         if (!photo) throw new Error('No beercap photo loaded');
-        return drawCrop(createCanvas(BEERCAP_MAX_SIZE)).toDataURL('image/jpeg', 0.85);
+        return drawCrop(createCanvas(capImageSize(circle.r * 2))).toDataURL('image/jpeg', 0.85);
     }
 
     function drawCrop(canvas) {
