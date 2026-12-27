@@ -195,8 +195,10 @@ image2beercaps/
 ├── js/
 │   ├── app.js          # UI logic and event handling
 │   ├── colorUtils.js   # Color extraction & matching
+│   ├── geometry.js     # Cap positions, grid size, mapping to the image
 │   ├── gpuSolver.js    # WebGPU compute shader assignment solver
 │   ├── gridGenerator.js # Mosaic generation (GPU with WASM/JS fallback)
+│   ├── imageSampling.js # Target color under each cap
 │   ├── scanner.js      # Beercap photo detection & clustering
 │   ├── wasmLoader.js   # WASM module loader with fallback
 │   └── storage.js      # LocalStorage persistence

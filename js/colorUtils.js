@@ -125,44 +125,6 @@ export function hexToRgb(hex) {
 }
 
 /**
- * Get average color of a region in an image
- * @param {ImageData} imageData - Canvas ImageData object
- * @param {number} startX - Start X coordinate
- * @param {number} startY - Start Y coordinate
- * @param {number} width - Region width
- * @param {number} height - Region height
- * @returns {Object} Average color {r, g, b}
- */
-export function getRegionAverageColor(imageData, startX, startY, width, height) {
-    const pixels = imageData.data;
-    const imgWidth = imageData.width;
-    
-    let r = 0, g = 0, b = 0;
-    let count = 0;
-    
-    const endX = Math.min(startX + width, imgWidth);
-    const endY = Math.min(startY + height, imageData.height);
-    
-    for (let y = startY; y < endY; y++) {
-        for (let x = startX; x < endX; x++) {
-            const i = (y * imgWidth + x) * 4;
-            r += pixels[i];
-            g += pixels[i + 1];
-            b += pixels[i + 2];
-            count++;
-        }
-    }
-    
-    if (count === 0) return { r: 128, g: 128, b: 128 };
-    
-    return {
-        r: Math.round(r / count),
-        g: Math.round(g / count),
-        b: Math.round(b / count)
-    };
-}
-
-/**
  * Find the best matching beercap for a target color from available inventory
  * @param {Object} targetColor - Target color {r, g, b}
  * @param {Array} beercaps - Array of beercap objects with color and remaining quantity
