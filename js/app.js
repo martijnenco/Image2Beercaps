@@ -2,8 +2,10 @@
 
 import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount } from './storage.js';
 import { extractAverageColor, rgbToHex, getContrastColor, colorDistance } from './colorUtils.js';
-import { calculateGridDimensions, generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend } from './gridGenerator.js';
+import { generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend } from './gridGenerator.js';
 import { cellCentre, mosaicSize } from './geometry.js';
+import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
+import { setupTargetSize } from './targetSizeControl.js';
 import { startCamera, stopCamera, scanImage, drawDetectionOverlay } from './scanner.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
@@ -14,6 +16,7 @@ let targetImage = null;
 let currentMosaic = null;
 let beercapCodes = null;
 let currentLayout = 'hex'; // 'square' or 'hex'
+let targetSize = null; // Size settings block
 
 // DOM Elements
 const beercapList = document.getElementById('beercap-list');
@@ -54,6 +57,7 @@ document.addEventListener('DOMContentLoaded', init);
 function init() {
   loadBeercapLibrary();
   loadSavedLayout();
+  targetSize = setupTargetSize({ getPlan: getMosaicPlan, onChange: updateGridInfo });
   loadSavedTargetImage();
   setupEventListeners();
   updateTotalCaps();
@@ -401,24 +405,34 @@ function updateTotalCaps() {
   totalCapsDisplay.textContent = total;
 }
 
-function updateGridInfo() {
-  const totalCaps = getTotalBeercapCount();
-  const layout = getLayoutType();
+// The mosaic the current settings lead to, for both the live info and the generation (see planMosaic)
+function getMosaicPlan() {
+  return planMosaic(targetSize.getSettings(), {
+    totalCaps: getTotalBeercapCount(),
+    imageWidth: targetImage ? targetImage.naturalWidth || targetImage.width : 0,
+    imageHeight: targetImage ? targetImage.naturalHeight || targetImage.height : 0,
+    layout: getLayoutType()
+  });
+}
 
-  if (!targetImage || totalCaps === 0) {
-    gridInfo.textContent = 'Upload an image and add beercaps to see grid dimensions';
+function updateGridInfo() {
+  const plan = getMosaicPlan();
+  targetSize.showPlan(plan);
+  gridInfo.classList.toggle('grid-info-warning', Boolean(plan?.error || plan?.shortfall));
+
+  if (!plan || plan.error) {
+    gridInfo.textContent = plan ? plan.error : 'Upload an image and add beercaps to see grid dimensions';
     return;
   }
 
-  const dimensions = calculateGridDimensions(
-    totalCaps,
-    targetImage.naturalWidth || targetImage.width,
-    targetImage.naturalHeight || targetImage.height,
-    layout
-  );
-
+  const { width, height, totalCells, layout } = plan.dimensions;
   const layoutLabel = layout === 'hex' ? 'Hexagonal' : 'Square';
-  gridInfo.textContent = `${layoutLabel} Grid: ${dimensions.width} × ${dimensions.height} = ${dimensions.totalCells} caps`;
+  gridInfo.textContent = [
+    `${layoutLabel} Grid: ${width} × ${height} = ${totalCells} caps`,
+    `Size: ${formatSize(plan.widthMm, plan.heightMm, plan.unit)}`,
+    `Spare caps: ${plan.spareCaps}`,
+    describeShortfall(plan)
+  ].filter(Boolean).join('\n');
 }
 
 // Mosaic Generation
@@ -438,6 +452,12 @@ async function handleGenerateMosaic() {
   const totalCaps = getTotalBeercapCount();
   if (totalCaps === 0) {
     alert('You need at least one beercap with quantity > 0.');
+    return;
+  }
+
+  const plan = getMosaicPlan();
+  if (!plan || plan.error) {
+    alert(plan ? plan.error : 'The target image has no size. Please upload another one.');
     return;
   }
 
@@ -462,16 +482,9 @@ async function handleGenerateMosaic() {
   };
 
   // Use setTimeout to allow UI to update, then run async
-  const layout = getLayoutType();
-
   setTimeout(async () => {
     try {
-      const dimensions = calculateGridDimensions(
-        totalCaps,
-        targetImage.naturalWidth || targetImage.width,
-        targetImage.naturalHeight || targetImage.height,
-        layout
-      );
+      const { dimensions } = plan;
 
       // Use optimized algorithm for global color matching
       const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress);
@@ -481,7 +494,7 @@ async function handleGenerateMosaic() {
       renderVisualPreview(result.grid, dimensions);
       renderReferenceGrid(result.grid, beercapCodes, dimensions);
       renderLegend(beercaps, beercapCodes);
-      renderStats(result.usageStats);
+      renderStats(result.usageStats, plan);
 
       // Show output section and switch to visual tab
       document.getElementById('output-section').classList.remove('hidden');
@@ -655,7 +668,7 @@ function renderLegend(beercaps, codes) {
     `).join('');
 }
 
-function renderStats(stats) {
+function renderStats(stats, plan) {
   const sortedUsage = [...stats.beercapUsage].sort((a, b) => b.used - a.used);
 
   // Color error stats (only available with optimized algorithm)
@@ -681,7 +694,16 @@ function renderStats(stats) {
                 <span class="stat-label">Caps Remaining</span>
             </div>
             ${colorErrorHtml}
+            <div class="stat-item">
+                <span class="stat-value">${plan.dimensions.width} × ${plan.dimensions.height}</span>
+                <span class="stat-label">Grid</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-value">${formatSize(plan.widthMm, plan.heightMm, plan.unit)}</span>
+                <span class="stat-label">Size</span>
+            </div>
         </div>
+        ${plan.shortfall ? `<p class="size-note">${describeShortfall(plan)}</p>` : ''}
         ${stats.avgColorError !== undefined ? `
         <p class="optimization-note">
             ✓ Global optimization applied - colors distributed for best overall match

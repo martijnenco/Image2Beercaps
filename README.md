@@ -27,6 +27,7 @@
 - **Smart Color Matching** — Uses perceptually-weighted color distance for better human-eye matching
 - **Global Optimization** — An exact solver finds the cap placement with the lowest total color error across the entire mosaic
 - **Responsive** — The solver runs in a background worker, so the page stays usable
+- **Target Size** — Use all your caps, or set a smaller size as a number of caps, in cm or in inches; the best matching caps are picked from your whole library
 - **Visual Preview** — See your mosaic before you build it (circular caps, hexagonal or square layout)
 - **Reference Grid** — Coded grid (A, B, C...) with legend for easy assembly
 - **Export Options** — Download as PNG or CSV for reference
@@ -93,7 +94,7 @@ The scanner uses:
 - **Replace** removes your current library and uses the one from the file.
 
 ### 2. Upload Target Image
-Choose the image you want to recreate as a beercap mosaic. The app calculates the optimal grid size based on your total available caps and the image's aspect ratio.
+Choose the image you want to recreate as a beercap mosaic. The app calculates the optimal grid size based on your total available caps and the image's aspect ratio. To build something smaller, set a maximum number of caps, or a maximum width or height in cm or inches. Sizes assume 32 mm caps; change the cap diameter if yours differ.
 
 ### 3. Generate Mosaic
 The app uses an **exact assignment solver** to find the globally optimal assignment of beercaps to grid positions: no other placement of your caps on that grid has a lower total color error.
@@ -206,6 +207,8 @@ image2beercaps/
 │   ├── cropperUI.js    # Crop step in the Add Beercap window
 │   ├── geometry.js     # Cap positions, grid size, mapping to the image
 │   ├── gridGenerator.js # Mosaic generation
+│   ├── targetSize.js   # Target size: caps, cm or inches to grid
+│   ├── targetSizeControl.js # Size settings in the page
 │   ├── imageSampling.js # Target color under each cap
 │   ├── typeSolver.js   # Exact assignment solver (one column per cap type)
 │   ├── solverClient.js # Runs solver jobs in the worker, or directly as fallback

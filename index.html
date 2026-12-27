@@ -302,6 +302,45 @@
                 </div>
               </div>
 
+              <div class="size-control">
+                <div class="layout-toggle">
+                  <span class="layout-label">Size:</span>
+                  <div class="toggle-group">
+                    <input type="radio" id="size-mode-all" name="size-mode" value="all" checked>
+                    <label for="size-mode-all" class="toggle-option">All caps</label>
+                    <input type="radio" id="size-mode-caps" name="size-mode" value="caps">
+                    <label for="size-mode-caps" class="toggle-option">Caps</label>
+                    <input type="radio" id="size-mode-cm" name="size-mode" value="cm">
+                    <label for="size-mode-cm" class="toggle-option">cm</label>
+                    <input type="radio" id="size-mode-in" name="size-mode" value="in">
+                    <label for="size-mode-in" class="toggle-option">Inches</label>
+                  </div>
+                  <button class="help-icon" data-popover="size-help" aria-label="Help">?</button>
+                  <div class="popover" id="size-help">
+                    <div class="popover-content">
+                      <h4>📏 Mosaic Size</h4>
+                      <p>A smaller mosaic uses the best matching caps from your whole library and leaves the rest over.</p>
+                      <p>Enter a width or a height; the other side follows from the image. If you enter both, the
+                        mosaic stays within both.</p>
+                      <p>A normal crown cap is 32 mm wide.</p>
+                    </div>
+                  </div>
+                </div>
+                <div id="size-fields" class="size-fields">
+                  <label data-size-mode="caps" class="hidden">Max. caps
+                    <input type="number" id="size-caps" class="qty-input" min="1" placeholder="all"></label>
+                  <label data-size-mode="length" class="hidden">Width
+                    <input type="number" id="size-width" class="qty-input" min="0" step="any" placeholder="auto">
+                    <span class="size-unit">cm</span></label>
+                  <label data-size-mode="length" class="hidden">Height
+                    <input type="number" id="size-height" class="qty-input" min="0" step="any" placeholder="auto">
+                    <span class="size-unit">cm</span></label>
+                  <label>Cap diameter
+                    <input type="number" id="cap-diameter" class="qty-input" min="5" max="500" step="any" value="32">
+                    mm</label>
+                </div>
+              </div>
+
               <div class="generate-section">
                 <div class="generate-row">
                   <button id="generate-btn" class="btn btn-primary btn-generate" disabled>

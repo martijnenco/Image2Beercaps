@@ -738,6 +738,11 @@ h4 {
   font-size: 0.9rem;
   color: var(--text-secondary);
   border: 1px solid var(--border-color);
+  white-space: pre-line;
+}
+
+.grid-info-warning {
+  border-color: var(--warning);
 }
 
 /* Layout Toggle */
@@ -789,6 +794,46 @@ h4 {
 
 .toggle-group input[type="radio"]:focus+.toggle-option {
   box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+/* Mosaic Size */
+.size-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem 1.25rem;
+  margin: 1rem 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.size-fields .qty-input {
+  width: 80px;
+  margin: 0 0.25rem;
+}
+
+.size-fields .qty-input::placeholder {
+  color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+  .size-control .layout-toggle {
+    flex-wrap: wrap;
+  }
+
+  .size-control .toggle-group {
+    order: 1;
+  }
+
+  .size-control .toggle-option {
+    padding: 0.5rem;
+  }
+}
+
+.size-note {
+  margin-bottom: 1.5rem;
+  color: var(--warning);
 }
 
 /* Generate Button */
