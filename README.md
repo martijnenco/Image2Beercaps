@@ -11,8 +11,6 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/vanilla-JavaScript-yellow?style=flat-square" alt="Vanilla JS">
-  <img src="https://img.shields.io/badge/WebAssembly-Rust-orange?style=flat-square" alt="WebAssembly">
-  <img src="https://img.shields.io/badge/multi--threaded-Rayon-blue?style=flat-square" alt="Multi-threaded">
   <img src="https://img.shields.io/badge/runs-offline-green?style=flat-square" alt="Runs Offline">
 </p>
 
@@ -27,8 +25,8 @@
 - **Beercap Library Management** — Upload photos of your beercaps, auto-extract their average colors, and track quantities
 - **📷 Beercap Scanner** — Photograph multiple caps at once; auto-detect, cluster, and count duplicates
 - **Smart Color Matching** — Uses perceptually-weighted color distance for better human-eye matching
-- **Global Optimization** — Hungarian algorithm finds the optimal beercap placement across the entire mosaic
-- **Multi-threaded WASM** — Rust/WebAssembly with Rayon for blazing fast parallel computation
+- **Global Optimization** — An exact solver finds the cap placement with the lowest total color error across the entire mosaic
+- **Responsive** — The solver runs in a background worker, so the page stays usable
 - **Visual Preview** — See your mosaic before you build it (circular caps, hexagonal or square layout)
 - **Reference Grid** — Coded grid (A, B, C...) with legend for easy assembly
 - **Export Options** — Download as PNG or CSV for reference
@@ -92,7 +90,7 @@ The scanner uses:
 Choose the image you want to recreate as a beercap mosaic. The app calculates the optimal grid size based on your total available caps and the image's aspect ratio.
 
 ### 3. Generate Mosaic
-The app uses the **Hungarian Algorithm** (compiled to WebAssembly with multi-threading) to find the globally optimal assignment of beercaps to grid positions. This ensures the best possible color match across the entire image.
+The app uses an **exact assignment solver** to find the globally optimal assignment of beercaps to grid positions: no other placement of your caps on that grid has a lower total color error.
 
 ### 4. Build Your Art
 Use the reference grid with letter codes (A, B, C...) to know exactly which beercap goes where. Export as PNG for visual reference or CSV for a spreadsheet view.
@@ -102,21 +100,24 @@ Use the reference grid with letter codes (A, B, C...) to know exactly which beer
 Unlike simple greedy approaches that pick the best available cap for each position sequentially (leading to poor matches at the end), this app uses **global optimization**:
 
 ```
-Cost Matrix: For each grid cell × each beercap slot
+Cost Table: For each grid cell × each beercap type
 ┌────────────────────────────────────────┐
 │ Cell 1:  Cap A=12.3  Cap B=45.6  ...   │
 │ Cell 2:  Cap A=67.8  Cap B=23.1  ...   │
 │ ...                                    │
 └────────────────────────────────────────┘
            ↓
-    Hungarian Algorithm (O(n³))
-    [Multi-threaded Rust/WASM]
+    Exact transportation solver
+    [Each type used at most as often
+     as you have caps of it]
            ↓
     Optimal Assignment
     (Minimizes total color error)
 ```
 
 This means a cell might get a slightly worse match so that another cell can get a much better one, improving overall quality.
+
+The solver adds cells one at a time. Each new cell takes the cheapest chain of moves (it takes cap type A, a cell on A moves to B, and so on) that ends at a type with a cap to spare. Identical caps are handled together as one type, so large quantities of the same cap add little work.
 
 ## Getting Started
 
@@ -137,9 +138,9 @@ open index.html
 start index.html
 ```
 
-### Option 2: Development Server (Recommended for Multi-threading)
+### Option 2: Development Server (Recommended)
 
-For full multi-threaded WASM performance, use the included Node.js server which sets the required COOP/COEP headers:
+Use the included Node.js server:
 
 ```bash
 # Start the development server
@@ -166,7 +167,7 @@ The server displays:
 
 ## Building WASM (for developers)
 
-If you want to rebuild the WebAssembly module:
+The app no longer uses the WebAssembly and WebGPU solvers; their code is kept for reference. If you want to rebuild the WebAssembly module:
 
 ### Prerequisites
 - Rust (nightly): `rustup install nightly`
@@ -198,15 +199,20 @@ image2beercaps/
 │   ├── cropper.js      # Circle crop maths and cap position guess
 │   ├── cropperUI.js    # Crop step in the Add Beercap window
 │   ├── geometry.js     # Cap positions, grid size, mapping to the image
-│   ├── gpuSolver.js    # WebGPU compute shader assignment solver
-│   ├── gridGenerator.js # Mosaic generation (GPU with WASM/JS fallback)
+│   ├── gridGenerator.js # Mosaic generation
 │   ├── imageSampling.js # Target color under each cap
+│   ├── typeSolver.js   # Exact assignment solver (one column per cap type)
+│   ├── solverClient.js # Runs solver jobs in the worker, or directly as fallback
+│   ├── solverWorker.js # Background worker
+│   ├── solverJobs.js   # Jobs the worker can run
 │   ├── scanner.js      # Beercap photo detection & clustering
-│   ├── wasmLoader.js   # WASM module loader with fallback
-│   └── storage.js      # LocalStorage persistence
-├── wasm/
+│   ├── storage.js      # LocalStorage persistence
+│   ├── gpuSolver.js    # Old WebGPU solver (unused)
+│   └── wasmLoader.js   # Old WASM solver loader (unused)
+├── test/               # Unit tests, run with `node --test`
+├── wasm/               # Old WASM solver (unused)
 │   ├── Cargo.toml      # Rust project config
-│   ├── src/lib.rs      # Hungarian algorithm in Rust (CPU fallback)
+│   ├── src/lib.rs      # Hungarian algorithm in Rust
 │   └── pkg/            # Compiled WASM output
 ├── logo.svg            # Project logo
 ├── screenshot.png      # App screenshot
@@ -224,47 +230,35 @@ image2beercaps/
 
 ## Browser Compatibility
 
-Works in all modern browsers:
-- Chrome 113+ (Full WebGPU hardware acceleration)
-- Edge 113+ (Full WebGPU hardware acceleration)
-- Safari 18+ (Full WebGPU hardware acceleration)
-- Firefox 125+ / Nightly (WebGPU support; full WASM multi-threading support)
-
-**Hardware Acceleration Tiers**:
-1. **GPU (WebGPU)**: Runs compute shaders directly on the graphics card for massive parallelism.
-2. **WASM (Multi-threaded)**: Uses Rust + Rayon across all available CPU cores via SharedArrayBuffer.
-3. **WASM (Single-threaded)**: Runs compiled WebAssembly on a single CPU thread.
-4. **JavaScript**: Pure CPU JavaScript fallback.
+Works in all modern browsers (Chrome, Edge, Safari, Firefox). If module workers are not available, the solver runs on the page itself, which may freeze briefly for large mosaics.
 
 ## Technical Details
 
 | Feature | Implementation |
 |---------|----------------|
-| GPU Acceleration | WebGPU Compute Shaders (WGSL) with Jacobi Auction & $\epsilon$-scaling |
 | Color Extraction | Canvas API with center-weighted averaging |
-| Color Distance | Weighted Euclidean (perceptual, computed in GPU registers) |
-| Optimization | Bertsekas Auction (GPU) / Kuhn-Munkres Hungarian (CPU WASM & JS) |
+| Color Distance | Weighted Euclidean (perceptual) |
+| Optimization | Exact transportation solver (successive shortest paths) in a Web Worker |
 | Cap Detection | Edge-based circle detection (Sobel + Hough-like) |
 | Similarity Clustering | Color histogram comparison (Bhattacharyya) |
-| WASM Runtime | Rust + wasm-bindgen (CPU multi-core fallback) |
-| Multi-threading | Rayon + wasm-bindgen-rayon |
 | Storage | Browser LocalStorage |
 | Styling | CSS Custom Properties (variables) |
 
 ## Performance
 
-| Grid Size | JavaScript | Single-threaded WASM | Multi-threaded WASM | WebGPU (GPU) |
-|-----------|------------|---------------------|---------------------|--------------|
-| 20×20     | ~200ms     | ~10ms               | ~5ms                | **~2ms**     |
-| 50×50     | ~15s       | ~500ms              | ~150ms              | **~15ms**    |
-| 100×100   | Minutes    | ~5s                 | ~1.5s               | **~40ms**    |
+Time to find the optimal assignment, measured in Chrome on an Apple M4 Pro with 5% spare caps. Each range covers random costs and a smooth test image, and libraries with even quantities or 80% of the caps of one type.
+
+| Grid cells | Cap types | Time       |
+|------------|-----------|------------|
+| 1000       | 60        | 2–12 ms    |
+| 3000       | 100       | 4–111 ms   |
+| 6000       | 200       | 14–718 ms  |
 
 ## Deploying to Static Hosting
 
-For multi-threading support, configure your hosting to send these headers:
+The app is plain static files and needs no special headers. The development server and the included `_headers` file still send the cross-origin isolation headers used by the old multi-threaded solver:
 
 ### Netlify / Cloudflare Pages
-The included `_headers` file handles this automatically:
 ```
 /*
   Cross-Origin-Opener-Policy: same-origin

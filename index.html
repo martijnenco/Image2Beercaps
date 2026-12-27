@@ -118,7 +118,6 @@
             instructions to build it in real life.</p>
           <div class="hero-badges">
             <span class="hero-badge">✅ Works Offline</span>
-            <span class="hero-badge">⚡ WASM Powered</span>
             <span class="hero-badge">📦 Global Optimization</span>
           </div>
           <div class="hero-image-container">
@@ -171,8 +170,8 @@
 
             <div class="doc-card">
               <h3 class="doc-card-title"><span class="step-number">3</span> Generate Optimized Mosaic</h3>
-              <p>Our <strong>Hungarian Algorithm</strong> (compiled to WebAssembly) finds the globally optimal
-                assignment of caps to grid positions.</p>
+              <p>An <strong>exact solver</strong> finds the assignment of caps to grid positions with the lowest total
+                color error.</p>
               <p class="doc-note">Unlike "greedy" algorithms, global optimization ensures the best overall color match
                 across the entire mosaic.</p>
             </div>
@@ -307,25 +306,12 @@
                   <div class="popover popover-above-wide" id="algo-help">
                     <div class="popover-content">
                       <h4>🧠 The Algorithm</h4>
-                      <p>Uses the <strong>Hungarian Algorithm</strong> for global optimization — not just picking the
+                      <p>Uses an <strong>exact solver</strong> for global optimization — not just picking the
                         best cap for each spot, but finding the best overall arrangement.</p>
                       <p>This means a cell might get a slightly worse match so that another cell can get a much better
                         one, improving total quality.</p>
-
-                      <h4 class="popover-section-title">⚡ Performance Status</h4>
-                      <p>The indicator below shows your active computation engine:</p>
-                      <ul class="popover-list">
-                        <li><strong>🎮 GPU Accelerated</strong> — Blazing Fast! Massively parallel WebGPU compute shaders on your GPU.</li>
-                        <li><strong>🚀 WASM X threads</strong> — Fast. Multi-threaded WebAssembly using all your CPU cores.</li>
-                        <li><strong>⚡ WASM (single-threaded)</strong> — WebAssembly single-threaded CPU.</li>
-                        <li><strong>🐢 JavaScript Fallback</strong> — Slowest. Pure CPU JavaScript fallback.</li>
-                      </ul>
                     </div>
                   </div>
-                </div>
-                <div id="wasm-status" class="wasm-status loading" title="Hardware acceleration status">
-                  <span class="wasm-icon">⏳</span>
-                  <span class="wasm-text">Detecting acceleration...</span>
                 </div>
               </div>
         </main>
