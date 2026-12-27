@@ -6,6 +6,7 @@ import { detectCaps } from './capDetector.js';
 import { fitWithin, scaleCircles } from './capGeometry.js';
 import { describeCap } from './capMatcher.js';
 import { createBreather, groupCaps } from './capGrouping.js';
+import { straightenTransform } from './tableCamera.js';
 
 /** Side of the square cap images cut from a scan, in px */
 export const CAP_CROP_SIZE = 64;
@@ -140,7 +141,8 @@ function drawScaled(source, width, height, limits) {
  * Detect caps of any size on a downscaled copy of the photo
  * @param {HTMLCanvasElement} sourceCanvas
  * @param {number|null} [capRadius] - Cap radius in source px; estimated from the photo when omitted
- * @returns {Promise<Array<{x: number, y: number, radius: number, confidence: number}>>} In source px, best first
+ * @returns {Promise<Array<{x: number, y: number, radius: number, confidence: number, outline: Object, face: Object}>>}
+ *   In source px. outline and face are ellipses: around the cap, and around the part to cut out (see detectCaps)
  */
 export async function detectCircles(sourceCanvas, capRadius = null) {
     if (!isOpenCVReady()) {
@@ -153,11 +155,11 @@ export async function detectCircles(sourceCanvas, capRadius = null) {
 
     const found = await detectCaps(cv, pixels, { radius: capRadius && capRadius * scale });
     return scaleCircles(found, 1 / scale)
-        .map(({ x, y, radius, support }) => ({ x, y, radius, confidence: support }));
+        .map(({ x, y, radius, support, outline, face }) => ({ x, y, radius, confidence: support, outline, face }));
 }
 
 /**
- * Extract beercap image from detected circle
+ * Extract beercap image from detected circle. Caps photographed at an angle become round again.
  */
 export function extractCapImage(sourceCanvas, circle, size = CAP_CROP_SIZE) {
     const canvas = document.createElement('canvas');
@@ -166,22 +168,28 @@ export function extractCapImage(sourceCanvas, circle, size = CAP_CROP_SIZE) {
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
     
-    // Extract the circle region
-    const { x, y, radius } = circle;
-    const srcSize = radius * 2;
+    const face = circle.face || { x: circle.x, y: circle.y, rx: circle.radius, ry: circle.radius, angle: 0 };
+    ctx.setTransform(...straightenTransform(face, size));
     
-    ctx.drawImage(
-        sourceCanvas,
-        x - radius, y - radius, srcSize, srcSize,
-        0, 0, size, size
-    );
+    // Draw only the part around the cap: the corners of the square lie outside the ellipse
+    const reach = face.rx * 1.5;
+    const left = Math.max(0, Math.floor(face.x - reach));
+    const top = Math.max(0, Math.floor(face.y - reach));
+    const width = Math.min(sourceCanvas.width, Math.ceil(face.x + reach)) - left;
+    const height = Math.min(sourceCanvas.height, Math.ceil(face.y + reach)) - top;
+    ctx.drawImage(sourceCanvas, left, top, width, height, left, top, width, height);
     
     return canvas;
 }
 
 /** Image to keep in the library, not larger than in the photo */
 function storedCapImage(sourceCanvas, circle) {
-    return extractCapImage(sourceCanvas, circle, capImageSize(circle.radius * 2)).toDataURL('image/jpeg', 0.85);
+    return extractCapImage(sourceCanvas, circle, cropSize(circle)).toDataURL('image/jpeg', 0.85);
+}
+
+/** Side of a cap's image that keeps the detail of the photo */
+function cropSize({ radius, face }) {
+    return capImageSize(2 * (face ? face.rx : radius));
 }
 
 /**
@@ -396,7 +404,7 @@ export async function scanImage(imageSource, options = {}, progressCallback = nu
     const caps = circles.map((circle, index) => ({
         id: index,
         circle,
-        image: extractCapImage(canvas, circle, capImageSize(circle.radius * 2))
+        image: extractCapImage(canvas, circle, cropSize(circle))
     }));
     
     if (progressCallback) progressCallback('Clustering similar caps...', 60);
@@ -467,7 +475,12 @@ export function drawDetectionOverlay(canvas, circles, clusters = null, numbered 
     // Draw circles
     circles.forEach((circle, idx) => {
         ctx.beginPath();
-        ctx.arc(circle.x, circle.y, circle.radius, 0, Math.PI * 2);
+        if (circle.outline) {
+            const { x, y, rx, ry, angle } = circle.outline;
+            ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
+        } else {
+            ctx.arc(circle.x, circle.y, circle.radius, 0, Math.PI * 2);
+        }
         ctx.strokeStyle = colorMap.get(idx) || '#00ff00';
         ctx.lineWidth = Math.max(3, canvas.width / 250);
         ctx.stroke();

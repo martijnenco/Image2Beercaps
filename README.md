@@ -88,6 +88,7 @@ The scanner uses:
 - Spread caps evenly with some space between them
 - Use good, even lighting to avoid shadows
 - Keep caps flat (not overlapping)
+- Photos taken at an angle are fine: tilted caps are straightened. Straight from above still gives the sharpest images
 - Any photo resolution works; the cap size is found automatically. If caps are missed, set it with the **Cap size** slider under the photo
 
 **Back up or move your library**  
@@ -228,42 +229,44 @@ image2beercaps/
 ├── css/
 │   └── styles.css      # Dark theme styling
 ├── js/
-│   ├── app.js          # UI logic and event handling
-│   ├── colorUtils.js   # Color extraction & matching
-│   ├── cropper.js      # Circle crop maths and cap position guess
-│   ├── cropperUI.js    # Crop step in the Add Beercap window
-│   ├── legibility.js   # "Readable picture" costs and tone mapping
-│   ├── matchingMode.js # Matching setting
-│   ├── oklab.js        # OKLab color conversion
-│   ├── geometry.js     # Cap positions, grid size, mapping to the image
-│   ├── gridGenerator.js # Mosaic generation
-│   ├── targetSize.js   # Target size: caps, cm or inches to grid
-│   ├── targetSizeControl.js # Size settings in the page
-│   ├── imageSampling.js # Target color under each cap
-│   ├── orientation.js  # Best angle of a cap in a cell
-│   ├── capRotation.js  # Rotates the caps of a mosaic, and its setting
-│   ├── angleMarks.js   # Shows in the grid and legend how to turn the caps
-│   ├── csvExport.js    # CSV file
-│   ├── typeSolver.js   # Exact assignment solver (one column per cap type)
-│   ├── solverClient.js # Runs solver jobs in the worker, or directly as fallback
-│   ├── solverWorker.js # Background worker
-│   ├── solverJobs.js   # Jobs the worker can run
-│   ├── scanner.js      # Beercap photo detection & clustering
-│   ├── capDetector.js  # Finds caps of any size in a photo
-│   ├── capGeometry.js  # Circle math for the scanner
-│   ├── capMatcher.js   # Compares the artwork of two caps
-│   ├── capGrouping.js  # Groups equal caps and finds them in the library
-│   ├── scanMatching.js # Library matches in the scan results
+│   ├── angleMarks.js        # Shows in the grid and legend how to turn the caps
+│   ├── app.js               # UI logic and event handling
+│   ├── capDetector.js       # Finds caps of any size in a photo
+│   ├── capGeometry.js       # Circle math for the scanner
+│   ├── capGrouping.js       # Groups equal caps and finds them in the library
+│   ├── capMatcher.js        # Compares the artwork of two caps
+│   ├── capOutlines.js       # Fits camera angle and cap outlines to a photo
+│   ├── capRotation.js       # Rotates the caps of a mosaic, and its setting
+│   ├── colorUtils.js        # Color extraction & matching
+│   ├── cropper.js           # Circle crop maths and cap position guess
+│   ├── cropperUI.js         # Crop step in the Add Beercap window
+│   ├── csvExport.js         # CSV file
+│   ├── escapeHtml.js        # Makes text safe for HTML
+│   ├── geometry.js          # Cap positions, grid size, mapping to the image
+│   ├── gpuSolver.js         # Old WebGPU solver (unused)
+│   ├── gridGenerator.js     # Mosaic generation
+│   ├── imageFormat.js       # Image type and size from file contents
+│   ├── imageSampling.js     # Target color under each cap
+│   ├── legibility.js        # "Readable picture" costs and tone mapping
+│   ├── libraryStore.js      # Library in memory, changes saved in order
 │   ├── libraryTransfer.js   # Library <-> zip or JSON file, with all checks
 │   ├── libraryTransferUi.js # Export and Import buttons
-│   ├── zip.js          # Zip reader and writer
-│   ├── imageFormat.js  # Image type and size from file contents
-│   ├── escapeHtml.js   # Makes text safe for HTML
-│   ├── storage.js      # Saves and loads the library and target image
-│   ├── libraryStore.js # Library in memory, changes saved in order
-│   ├── storageBackends.js # IndexedDB and LocalStorage, moves over old data
-│   ├── gpuSolver.js    # Old WebGPU solver (unused)
-│   └── wasmLoader.js   # Old WASM solver loader (unused)
+│   ├── matchingMode.js      # Matching setting
+│   ├── oklab.js             # OKLab color conversion
+│   ├── orientation.js       # Best angle of a cap in a cell
+│   ├── scanMatching.js      # Library matches in the scan results
+│   ├── scanner.js           # Beercap photo detection & clustering
+│   ├── solverClient.js      # Runs solver jobs in the worker, or directly as fallback
+│   ├── solverJobs.js        # Jobs the worker can run
+│   ├── solverWorker.js      # Background worker
+│   ├── storage.js           # Saves and loads the library and target image
+│   ├── storageBackends.js   # IndexedDB and LocalStorage, moves over old data
+│   ├── tableCamera.js       # How caps on a table look from an angle, straightening
+│   ├── targetSize.js        # Target size: caps, cm or inches to grid
+│   ├── targetSizeControl.js # Size settings in the page
+│   ├── typeSolver.js        # Exact assignment solver (one column per cap type)
+│   ├── wasmLoader.js        # Old WASM solver loader (unused)
+│   └── zip.js               # Zip reader and writer
 ├── test/               # Unit tests, run with `node --test`
 ├── wasm/               # Old WASM solver (unused)
 │   ├── Cargo.toml      # Rust project config

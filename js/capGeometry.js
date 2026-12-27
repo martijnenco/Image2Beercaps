@@ -26,16 +26,20 @@ export function fitWithin(width, height, { maxSide = Infinity, maxPixels = Infin
 }
 
 /**
- * Map circles between a scaled copy and its original
- * @param {Array<{x: number, y: number, radius: number}>} circles
+ * Map circles between a scaled copy and its original, including the ellipses of straightened caps
+ * @param {Array<{x: number, y: number, radius: number, outline?: Object, face?: Object}>} circles
  * @param {number} factor - Target size / current size
  */
 export function scaleCircles(circles, factor) {
+    const scaleEllipse = ({ x, y, rx, ry, angle }) =>
+        ({ x: x * factor, y: y * factor, rx: rx * factor, ry: ry * factor, angle });
     return circles.map(circle => ({
         ...circle,
         x: circle.x * factor,
         y: circle.y * factor,
-        radius: circle.radius * factor
+        radius: circle.radius * factor,
+        ...(circle.outline && { outline: scaleEllipse(circle.outline) }),
+        ...(circle.face && { face: scaleEllipse(circle.face) })
     }));
 }
 
