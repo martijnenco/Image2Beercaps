@@ -33,6 +33,7 @@
 - **Reference Grid** — Coded grid (A, B, C...) with legend for easy assembly
 - **Export Options** — Download as PNG or CSV for reference
 - **Offline Ready** — Everything runs in your browser, no server needed
+- **Library Backup** — Export your cap library as a zip and import it again, in this or another browser
 - **Persistent Storage** — Your beercap library, target image, and settings are saved automatically
 
 ## Screenshot
@@ -87,6 +88,11 @@ The scanner uses:
 - Spread caps evenly with some space between them
 - Use good, even lighting to avoid shadows
 - Keep caps flat (not overlapping)
+
+**Back up or move your library**  
+**Export** saves a zip with `library.json` and an `images` folder. **Import** reads that zip again, also after you unpacked and re-zipped it, and asks what to do:
+- **Merge** adds the caps you don't have yet. Caps you already have (same id) stay as they are, including their quantity.
+- **Replace** removes your current library and uses the one from the file.
 
 ### 2. Upload Target Image
 Choose the image you want to recreate as a beercap mosaic. The app calculates the optimal grid size based on your total available caps and the image's aspect ratio.
@@ -203,6 +209,11 @@ image2beercaps/
 │   ├── imageSampling.js # Target color under each cap
 │   ├── scanner.js      # Beercap photo detection & clustering
 │   ├── wasmLoader.js   # WASM module loader with fallback
+│   ├── libraryTransfer.js   # Library <-> zip or JSON file, with all checks
+│   ├── libraryTransferUi.js # Export and Import buttons
+│   ├── zip.js          # Zip reader and writer
+│   ├── imageFormat.js  # Image type and size from file contents
+│   ├── escapeHtml.js   # Makes text safe for HTML
 │   └── storage.js      # LocalStorage persistence
 ├── wasm/
 │   ├── Cargo.toml      # Rust project config

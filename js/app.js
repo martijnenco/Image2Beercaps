@@ -8,6 +8,8 @@ import { initWasm, isWasmReady, isThreaded, getThreadCount } from './wasmLoader.
 import { initGpu, isGpuReady, getGpuInfo, getGpuDiagnostic } from './gpuSolver.js';
 import { startCamera, stopCamera, scanImage, drawDetectionOverlay } from './scanner.js';
 import { createCropper } from './cropperUI.js';
+import { escapeHtml } from './escapeHtml.js';
+import { setupLibraryTransfer } from './libraryTransferUi.js';
 
 // Application state
 let targetImage = null;
@@ -186,6 +188,11 @@ function setupEventListeners() {
   modalCancel.addEventListener('click', closeModal);
   beercapForm.addEventListener('submit', handleBeercapSubmit);
   clearLibraryBtn.addEventListener('click', handleClearLibrary);
+  setupLibraryTransfer(() => {
+    loadBeercapLibrary();
+    updateTotalCaps();
+    updateGridInfo();
+  });
 
   // Scan beercaps
   document.getElementById('scan-beercaps-btn').addEventListener('click', openScanModal);
@@ -266,21 +273,21 @@ function renderBeercapList(beercaps) {
   }
 
   beercapList.innerHTML = beercaps.map(beercap => `
-        <div class="beercap-item" data-id="${beercap.id}">
-            <img src="${beercap.imageData}" alt="${beercap.name}" class="beercap-thumbnail">
+        <div class="beercap-item" data-id="${escapeHtml(beercap.id)}">
+            <img src="${escapeHtml(beercap.imageData)}" alt="${escapeHtml(beercap.name)}" class="beercap-thumbnail">
             <div class="beercap-info">
-                <span class="beercap-name" data-id="${beercap.id}" title="Click to edit">${beercap.name}</span>
+                <span class="beercap-name" data-id="${escapeHtml(beercap.id)}" title="Click to edit">${escapeHtml(beercap.name)}</span>
                 <div class="beercap-details">
                     <span class="beercap-color" style="background-color: ${rgbToHex(beercap.color)}"></span>
                     <span class="beercap-hex">${rgbToHex(beercap.color)}</span>
                 </div>
             </div>
             <div class="beercap-quantity">
-                <button class="qty-btn qty-minus" data-id="${beercap.id}">−</button>
-                <input type="number" class="qty-input" value="${beercap.quantity}" min="0" data-id="${beercap.id}">
-                <button class="qty-btn qty-plus" data-id="${beercap.id}">+</button>
+                <button class="qty-btn qty-minus" data-id="${escapeHtml(beercap.id)}">−</button>
+                <input type="number" class="qty-input" value="${beercap.quantity}" min="0" data-id="${escapeHtml(beercap.id)}">
+                <button class="qty-btn qty-plus" data-id="${escapeHtml(beercap.id)}">+</button>
             </div>
-            <button class="delete-btn" data-id="${beercap.id}" title="Delete beercap">×</button>
+            <button class="delete-btn" data-id="${escapeHtml(beercap.id)}" title="Delete beercap">×</button>
         </div>
     `).join('');
 
@@ -701,7 +708,7 @@ function renderReferenceGrid(grid, codes, dimensions = {}) {
       const code = codes.get(cell.beercapId) || '-';
       const bgColor = rgbToHex(cell.beercapColor);
       const textColor = getContrastColor(cell.beercapColor);
-      return `<td style="background-color: ${bgColor}; color: ${textColor}" title="${cell.beercapName}">${code}</td>`;
+      return `<td style="background-color: ${bgColor}; color: ${textColor}" title="${escapeHtml(cell.beercapName)}">${code}</td>`;
     }).join('');
 
     tr.innerHTML = rowHtml;
@@ -719,7 +726,7 @@ function renderLegend(beercaps, codes) {
         <div class="legend-item">
             <span class="legend-code">${item.code}</span>
             <span class="legend-color" style="background-color: ${rgbToHex(item.color)}"></span>
-            <span class="legend-name">${item.name}</span>
+            <span class="legend-name">${escapeHtml(item.name)}</span>
         </div>
     `).join('');
 }
@@ -761,7 +768,7 @@ function renderStats(stats) {
             ${sortedUsage.map(b => `
                 <div class="usage-item">
                     <span class="usage-color" style="background-color: ${rgbToHex(b.color)}"></span>
-                    <span class="usage-name">${b.name}</span>
+                    <span class="usage-name">${escapeHtml(b.name)}</span>
                     <span class="usage-count">${b.used} / ${b.originalQuantity}</span>
                     <div class="usage-bar">
                         <div class="usage-fill" style="width: ${(b.used / b.originalQuantity) * 100}%"></div>
@@ -1065,8 +1072,8 @@ function createClusterItem(cluster, idx, isExisting, matchingCap) {
     item.innerHTML = `
             <img src="${cluster.imageDataUrl}" alt="Cap ${idx + 1}" class="scan-cluster-image">
             <span class="scan-cluster-count">+${cluster.count}</span>
-            <div class="scan-cluster-match" title="Will add to: ${matchingCap.name}">
-                → ${matchingCap.name}
+            <div class="scan-cluster-match" title="Will add to: ${escapeHtml(matchingCap.name)}">
+                → ${escapeHtml(matchingCap.name)}
             </div>
         `;
   } else {
