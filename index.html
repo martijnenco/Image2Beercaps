@@ -341,6 +341,21 @@
                 </div>
               </div>
 
+              <div class="matching-setting">
+                <div class="matching-choice">
+                  <span class="layout-label">Matching:</span>
+                  <div class="toggle-group">
+                    <input type="radio" id="matching-readable" name="matching" value="readable" checked
+                      aria-describedby="matching-description">
+                    <label for="matching-readable" class="toggle-option">Readable picture</label>
+                    <input type="radio" id="matching-closest" name="matching" value="closest"
+                      aria-describedby="matching-description">
+                    <label for="matching-closest" class="toggle-option">Closest colors</label>
+                  </div>
+                </div>
+                <p id="matching-description" class="matching-description"></p>
+              </div>
+
               <div class="generate-section">
                 <div class="generate-row">
                   <button id="generate-btn" class="btn btn-primary btn-generate" disabled>
