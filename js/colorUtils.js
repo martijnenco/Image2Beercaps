@@ -2,7 +2,7 @@
 
 /**
  * Extract the average color from an image
- * Uses center-weighted sampling for better beercap color representation
+ * Uses center-weighted sampling of the round cap, ignoring the corners around it
  * @param {HTMLImageElement|string} imageSource - Image element or base64 data URL
  * @returns {Promise<{r: number, g: number, b: number}>} Average RGB color
  */
@@ -26,46 +26,7 @@ export async function extractAverageColor(imageSource) {
             const imageData = ctx.getImageData(0, 0, size, size);
             const pixels = imageData.data;
             
-            let r = 0, g = 0, b = 0;
-            let totalWeight = 0;
-            
-            const centerX = size / 2;
-            const centerY = size / 2;
-            const maxDist = Math.sqrt(centerX * centerX + centerY * centerY);
-            
-            // Center-weighted average - pixels closer to center have more weight
-            for (let y = 0; y < size; y++) {
-                for (let x = 0; x < size; x++) {
-                    const i = (y * size + x) * 4;
-                    
-                    // Skip transparent pixels
-                    if (pixels[i + 3] < 128) continue;
-                    
-                    // Calculate distance from center for weighting
-                    const dx = x - centerX;
-                    const dy = y - centerY;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-                    
-                    // Weight: 1 at center, decreasing towards edges
-                    const weight = 1 - (dist / maxDist) * 0.5;
-                    
-                    r += pixels[i] * weight;
-                    g += pixels[i + 1] * weight;
-                    b += pixels[i + 2] * weight;
-                    totalWeight += weight;
-                }
-            }
-            
-            if (totalWeight === 0) {
-                resolve({ r: 128, g: 128, b: 128 }); // Default gray if no valid pixels
-                return;
-            }
-            
-            resolve({
-                r: Math.round(r / totalWeight),
-                g: Math.round(g / totalWeight),
-                b: Math.round(b / totalWeight)
-            });
+            resolve(discAverageColor(pixels, size));
         };
         
         if (typeof imageSource === 'string') {
@@ -76,6 +37,50 @@ export async function extractAverageColor(imageSource) {
             processImage();
         }
     });
+}
+
+/**
+ * Center-weighted average color of the disc that fills a square image
+ * @param {Uint8ClampedArray} pixels - RGBA pixels of the square image
+ * @param {number} size - Width and height of the image
+ * @returns {{r: number, g: number, b: number}} Average RGB color
+ */
+export function discAverageColor(pixels, size) {
+    let r = 0, g = 0, b = 0;
+    let totalWeight = 0;
+    
+    const center = size / 2;
+    const maxDist = Math.SQRT2 * center;
+    
+    // Pixels closer to center have more weight
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const i = (y * size + x) * 4;
+            
+            // Skip transparent pixels
+            if (pixels[i + 3] < 128) continue;
+            
+            // Skip the corners, which show the background
+            const dist = Math.hypot(x + 0.5 - center, y + 0.5 - center);
+            if (dist > center) continue;
+            
+            // Weight: 1 at center, decreasing towards edges
+            const weight = 1 - (dist / maxDist) * 0.5;
+            
+            r += pixels[i] * weight;
+            g += pixels[i + 1] * weight;
+            b += pixels[i + 2] * weight;
+            totalWeight += weight;
+        }
+    }
+    
+    if (totalWeight === 0) return { r: 128, g: 128, b: 128 }; // Default gray if no valid pixels
+    
+    return {
+        r: Math.round(r / totalWeight),
+        g: Math.round(g / totalWeight),
+        b: Math.round(b / totalWeight)
+    };
 }
 
 /**
@@ -161,7 +166,7 @@ export function getContrastColor(bgColor) {
 /**
  * Maximum size for beercap images in storage
  */
-const BEERCAP_MAX_SIZE = 64;
+export const BEERCAP_MAX_SIZE = 64;
 
 /**
  * Resize and compress an image to a maximum size for efficient storage

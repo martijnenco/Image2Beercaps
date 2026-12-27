@@ -52,7 +52,7 @@
 ### 1. Build Your Beercap Library
 
 **Option A: Add Manually**  
-Upload photos of each unique beercap you have. The app automatically extracts the dominant color using center-weighted sampling. Set the quantity you have available for each type.
+Upload photos of each unique beercap you have, then drag and zoom until the cap fills the circle. The app automatically extracts the cap's average color and ignores the background around it. Set the quantity you have available for each type.
 
 **Option B: Scan Multiple Caps at Once**  
 Use the **📷 Scan** feature to photograph many beercaps spread on a table:
@@ -195,6 +195,8 @@ image2beercaps/
 ├── js/
 │   ├── app.js          # UI logic and event handling
 │   ├── colorUtils.js   # Color extraction & matching
+│   ├── cropper.js      # Circle crop maths and cap position guess
+│   ├── cropperUI.js    # Crop step in the Add Beercap window
 │   ├── geometry.js     # Cap positions, grid size, mapping to the image
 │   ├── gpuSolver.js    # WebGPU compute shader assignment solver
 │   ├── gridGenerator.js # Mosaic generation (GPU with WASM/JS fallback)
@@ -214,7 +216,7 @@ image2beercaps/
 ## Usage Tips
 
 - **Photo Quality**: Take beercap photos on a neutral background with good lighting
-- **Crop Tightly**: Crop your beercap images to show mainly the cap, not surrounding area
+- **Crop Tightly**: When adding a cap, make it fill the circle exactly, so no background shows
 - **Quantity Accuracy**: Enter accurate quantities — the algorithm respects your inventory limits
 - **Grid Size**: More caps = higher resolution mosaic. ~500 caps works well for recognizable images
 - **Color Variety**: A diverse color palette gives better results than many caps of similar colors

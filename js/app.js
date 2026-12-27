@@ -1,12 +1,13 @@
 // Main application logic
 
 import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount } from './storage.js';
-import { extractAverageColor, rgbToHex, getContrastColor, colorDistance, resizeAndCompressImage } from './colorUtils.js';
+import { extractAverageColor, rgbToHex, getContrastColor, colorDistance } from './colorUtils.js';
 import { calculateGridDimensions, generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend } from './gridGenerator.js';
 import { cellCentre, mosaicSize } from './geometry.js';
 import { initWasm, isWasmReady, isThreaded, getThreadCount } from './wasmLoader.js';
 import { initGpu, isGpuReady, getGpuInfo, getGpuDiagnostic } from './gpuSolver.js';
 import { startCamera, stopCamera, scanImage, drawDetectionOverlay } from './scanner.js';
+import { createCropper } from './cropperUI.js';
 
 // Application state
 let targetImage = null;
@@ -21,6 +22,7 @@ const beercapModal = document.getElementById('beercap-modal');
 const beercapForm = document.getElementById('beercap-form');
 const modalClose = document.getElementById('modal-close');
 const modalCancel = document.getElementById('modal-cancel');
+const capCropper = createCropper(document.getElementById('beercap-preview'));
 
 const targetImageInput = document.getElementById('target-image-input');
 const targetImagePreview = document.getElementById('target-image-preview');
@@ -375,7 +377,7 @@ function handleClearLibrary() {
 // Modal Functions
 function openAddModal() {
   beercapForm.reset();
-  document.getElementById('beercap-preview').innerHTML = '';
+  capCropper.reset();
   document.getElementById('modal-title').textContent = 'Add Beercap';
   beercapModal.classList.add('active');
 }
@@ -386,14 +388,8 @@ function closeModal() {
 
 function handleBeercapImagePreview(e) {
   const file = e.target.files[0];
-  if (!file) return;
-
-  const reader = new FileReader();
-  reader.onload = (event) => {
-    const preview = document.getElementById('beercap-preview');
-    preview.innerHTML = `<img src="${event.target.result}" alt="Preview">`;
-  };
-  reader.readAsDataURL(file);
+  if (file) capCropper.load(file);
+  else capCropper.reset();
 }
 
 async function handleBeercapSubmit(e) {
@@ -415,11 +411,8 @@ async function handleBeercapSubmit(e) {
   submitBtn.disabled = true;
 
   try {
-    // Read image as data URL
-    const originalImageData = await readFileAsDataURL(imageFile);
-
-    // Resize and compress image to max 64x64 for efficient storage
-    const imageData = await resizeAndCompressImage(originalImageData);
+    // Square image filled by the selected cap, small for efficient storage
+    const imageData = await capCropper.crop();
 
     // Extract average color
     const color = await extractAverageColor(imageData);
@@ -430,7 +423,8 @@ async function handleBeercapSubmit(e) {
       name,
       imageData,
       color,
-      quantity
+      quantity,
+      centred: true
     };
 
     addBeercap(beercap);
@@ -445,15 +439,6 @@ async function handleBeercapSubmit(e) {
     submitBtn.textContent = originalText;
     submitBtn.disabled = false;
   }
-}
-
-function readFileAsDataURL(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => resolve(e.target.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
 }
 
 // Target Image Functions
