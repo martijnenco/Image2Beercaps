@@ -4,7 +4,9 @@
 // darker than the darkest caps (or in a gap between them) would ask for the same few cap types.
 // All lightness values are OKLab L (0 = black, 1 = white).
 
+import { findColorTones } from './colorTones.js';
 import { rgbToOklab } from './oklab.js';
+import { solveByType } from './typeSolver.js';
 
 export const LEGIBILITY_DEFAULTS = {
     // Weight of squared color (a, b) differences; squared lightness differences count 1
@@ -15,7 +17,9 @@ export const LEGIBILITY_DEFAULTS = {
     maxGain: 3,
     // ...for images with at least this lightness range. Below it the limit falls to 1 (no increase),
     // so that noise in an almost uniform image isn't blown up.
-    fullGainRange: 0.15
+    fullGainRange: 0.15,
+    // Make areas of similar lightness but different color lighter or darker, see colorTones.js
+    colorTones: true
 };
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -76,21 +80,56 @@ export function createToneMap(cellLightness, capLightness, capacities, options =
     return L => clamp(middle + gain * (L - imageMiddle), caps[0], caps[caps.length - 1]);
 }
 
+// Cells used to compare tone options
+const SAMPLE_CELLS = 400;
+
+/**
+ * Lowest cost per cell the caps can reach, estimated from a part of the cells
+ */
+function reachableCost(prepared, capacities, options) {
+    const { cellLab, capLab, targetLightness } = prepared;
+    const step = Math.max(1, cellLab.length / SAMPLE_CELLS);
+    const sample = [];
+    for (let n = 0; Math.floor(n * step) < cellLab.length; n++) sample.push(Math.floor(n * step));
+    const costs = legibilityCosts({
+        cellLab: sample.map(i => cellLab[i]),
+        capLab,
+        targetLightness: sample.map(i => targetLightness[i])
+    }, options);
+    const assignment = solveByType({
+        costs,
+        cellCount: sample.length,
+        typeCount: capLab.length,
+        capacities: capacities.map(count => Math.ceil(count * sample.length / cellLab.length))
+    });
+    return assignment.reduce((sum, type, n) => type < 0 ? sum : sum + costs[n * capLab.length + type], 0);
+}
+
 /**
  * Everything needed to score caps in cells for legibility
  * @param {Array} cells - Cells {color}, row by row
  * @param {Array} beercaps - Array of beercap objects with color and quantity
+ * @param {Object} [gridDimensions] - Grid dimensions {width, height, layout}, needed for colorTones
  * @param {Object} [options] - See LEGIBILITY_DEFAULTS
  * @returns {{cellLab: Array, capLab: Array, targetLightness: Float64Array}} Original cell colors and
  *     cap colors as OKLab {L, a, b}, and the tone-mapped lightness to aim for in each cell
  */
-export function prepareLegibility(cells, beercaps, options = {}) {
+export function prepareLegibility(cells, beercaps, gridDimensions = null, options = {}) {
     const cellLab = cells.map(cell => rgbToOklab(cell.color));
     const capLab = beercaps.map(beercap => rgbToOklab(beercap.color));
-    const cellLightness = cellLab.map(lab => lab.L);
-    const toneMap = createToneMap(cellLightness, capLab.map(lab => lab.L), getCapacities(beercaps), options);
-    const targetLightness = Float64Array.from(cellLightness, L => toneMap(L));
-    return { cellLab, capLab, targetLightness };
+    const capLightness = capLab.map(lab => lab.L);
+    const capacities = getCapacities(beercaps);
+    const { colorTones } = { ...LEGIBILITY_DEFAULTS, ...options };
+    const tones = colorTones && gridDimensions
+        ? findColorTones(cellLab, gridDimensions)
+        : [cellLab.map(lab => lab.L)];
+    const candidates = tones.map(lightness => {
+        const toneMap = createToneMap(lightness, capLightness, capacities, options);
+        return { cellLab, capLab, targetLightness: Float64Array.from(lightness, L => toneMap(L)) };
+    });
+    if (candidates.length === 1) return candidates[0];
+    const reachable = candidates.map(candidate => reachableCost(candidate, capacities, options));
+    return candidates[reachable.indexOf(Math.min(...reachable))];
 }
 
 /**
@@ -116,10 +155,11 @@ export function legibilityCosts({ cellLab, capLab, targetLightness }, options = 
  * Cost table for generateMosaicOptimized's buildCosts option
  * @param {Array} cells - Cells {color}, row by row
  * @param {Array} beercaps - Array of beercap objects with color and quantity
+ * @param {Object} [gridDimensions] - Grid dimensions {width, height, layout}
  * @returns {Float64Array} Costs, indexed [cell * beercaps.length + type]
  */
-export function buildLegibilityCosts(cells, beercaps) {
-    return legibilityCosts(prepareLegibility(cells, beercaps));
+export function buildLegibilityCosts(cells, beercaps, gridDimensions = null) {
+    return legibilityCosts(prepareLegibility(cells, beercaps, gridDimensions));
 }
 
 /**
@@ -129,8 +169,9 @@ export function buildLegibilityCosts(cells, beercaps) {
  * @param {Object} gridDimensions - Grid dimensions {width, height, layout}
  * @returns {Object} Input of createPictureScore, without costs
  */
-export function buildLegibilityPicture(cells, beercaps, { width, height, layout }) {
-    const { cellLab, capLab, targetLightness } = prepareLegibility(cells, beercaps);
+export function buildLegibilityPicture(cells, beercaps, gridDimensions) {
+    const { width, height, layout } = gridDimensions;
+    const { cellLab, capLab, targetLightness } = prepareLegibility(cells, beercaps, gridDimensions);
     return {
         cols: width,
         rows: height,

@@ -856,6 +856,36 @@ h4 {
   color: var(--text-secondary);
 }
 
+.distance-choice {
+  position: relative;
+  margin-top: 1rem;
+}
+
+/* Important area on the target image */
+.focus-area-setting {
+  margin-top: 0.75rem;
+  text-align: center;
+}
+
+.focus-area-layer {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.focus-area-layer.drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.focus-area-box {
+  position: absolute;
+  border: 2px solid var(--accent-primary);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+
 /* Rotate caps setting */
 .rotate-setting {
   position: relative;

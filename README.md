@@ -25,6 +25,8 @@
 - **Beercap Library Management** — Upload photos of your beercaps, auto-extract their average colors, and track quantities
 - **📷 Beercap Scanner** — Photograph multiple caps at once; auto-detect, cluster, and count duplicates
 - **Two Ways to Match** — "Readable picture" gets light and dark right first so the image is easy to recognize; "Closest colors" gives every spot the closest cap color
+- **Viewing Distance** — Calm areas and sharp outlines for close up, or mixed caps that blend together from a few meters away
+- **Important Area** — Mark the part of the image that matters most; it gets the best fitting caps first
 - **Global Optimization** — An exact solver finds the best cap placement across the entire mosaic
 - **Responsive** — The solver runs in a background worker, so the page stays usable
 - **Target Size** — Use all your caps, or set a smaller size as a number of caps, in cm or in inches; the best matching caps are picked from your whole library
@@ -149,18 +151,20 @@ This means a cell might get a slightly worse match so that another cell can get 
 
 The cost depends on the matching you choose:
 
-- **Readable picture** (default): mostly the difference in lightness, with hue counting less. The image's tones are first stretched or squeezed to the range from dark to light that your caps can show.
+- **Readable picture** (default): mostly the difference in lightness, with hue counting less. The image's tones are first stretched or squeezed to the range from dark to light that your caps can show. If shapes differ only in hue, such as red on an equally light green, one of the colors is made lighter and the other darker so that the shape stays visible.
 - **Closest colors**: the perceptually weighted color distance.
 
 With rotated caps, a share of the difference between the cap's artwork at its best angle and the image under it is added.
 
-**Readable picture** then goes one step further. It scores the mosaic as a whole and swaps caps between cells, or for spare ones, as long as that makes the picture better. The score adds up:
+**Readable picture** then goes one step further. It moves the tones closer to what the caps actually show, without reducing any contrast. Then it scores the mosaic as a whole and swaps caps between cells, or for spare ones, as long as that makes the picture better. The score adds up:
 
 - the cost of every cap in its cell, as above
 - the error averaged over each cell and its neighbours, so that a cap that is too dark can be balanced by a lighter one next to it
 - how well differences between neighbouring cells match the image, above all along the outlines of shapes
 
 This keeps shapes visible when most of your caps are the same: that cap no longer fills both a shape and its background.
+
+**Seen from** sets how much these parts count: close up, similar caps go next to each other; from a few meters away, light and dark caps are mixed to give better tones. Cells in the important area count three times as much as the others.
 
 The solver adds cells one at a time. Each new cell takes the cheapest chain of moves (it takes cap type A, a cell on A moves to B, and so on) that ends at a type with a cap to spare. Identical caps are handled together as one type, so large quantities of the same cap add little work.
 
@@ -247,11 +251,13 @@ image2beercaps/
 │   ├── capMatcher.js        # Compares the artwork of two caps
 │   ├── capOutlines.js       # Fits camera angle and cap outlines to a photo
 │   ├── capRotation.js       # Loads cap images for rotation, and its setting
+│   ├── colorTones.js        # Makes shapes that differ only in hue lighter or darker
 │   ├── colorUtils.js        # Color extraction & matching
 │   ├── cropper.js           # Circle crop maths and cap position guess
 │   ├── cropperUI.js         # Crop step in the Add Beercap window
 │   ├── csvExport.js         # CSV file
 │   ├── escapeHtml.js        # Makes text safe for HTML
+│   ├── focusArea.js         # Important area on the target image
 │   ├── geometry.js          # Cap positions, grid size, mapping to the image
 │   ├── gpuSolver.js         # Old WebGPU solver (unused)
 │   ├── gridGenerator.js     # Mosaic generation
@@ -261,7 +267,7 @@ image2beercaps/
 │   ├── libraryStore.js      # Library in memory, changes saved in order
 │   ├── libraryTransfer.js   # Library <-> zip or JSON file, with all checks
 │   ├── libraryTransferUi.js # Export and Import buttons
-│   ├── matchingMode.js      # Matching setting
+│   ├── matchingMode.js      # Matching and viewing distance settings
 │   ├── oklab.js             # OKLab color conversion
 │   ├── orientation.js       # Best angle of a cap in a cell
 │   ├── pictureScore.js      # Score of a whole mosaic for "Readable picture"
@@ -277,6 +283,7 @@ image2beercaps/
 │   ├── tableCamera.js       # How caps on a table look from an angle, straightening
 │   ├── targetSize.js        # Target size: caps, cm or inches to grid
 │   ├── targetSizeControl.js # Size settings in the page
+│   ├── toneFit.js           # Adapts the tones to what the caps show
 │   ├── typeSolver.js        # Exact assignment solver (one column per cap type)
 │   ├── wasmLoader.js        # Old WASM solver loader (unused)
 │   └── zip.js               # Zip reader and writer

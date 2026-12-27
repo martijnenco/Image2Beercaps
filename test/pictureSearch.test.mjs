@@ -4,7 +4,7 @@ import { generateMosaicOptimized } from '../js/gridGenerator.js';
 import { buildLegibilityCosts, buildLegibilityPicture } from '../js/legibility.js';
 import { rgbToOklab } from '../js/oklab.js';
 import { createPictureScore } from '../js/pictureScore.js';
-import { improvePicture, solvePicture } from '../js/pictureSearch.js';
+import { adaptTones, improvePicture, solvePicture } from '../js/pictureSearch.js';
 import { solveByType } from '../js/typeSolver.js';
 
 function createRandom(seed) {
@@ -98,13 +98,14 @@ test('respects quantities, never gets worse and always gives the same result', (
     ];
     for (const options of cases) {
         const problem = randomProblem(options);
-        const start = solveByType(problem);
+        const adapted = adaptTones(problem); // the score that solvePicture improves
+        const start = solveByType(adapted);
         const result = solvePicture(problem);
         const used = usage(result, problem.typeCount);
         used.forEach((count, type) => assert.ok(count <= problem.capacities[type]));
         const total = problem.capacities.reduce((sum, count) => sum + count, 0);
         assert.equal(result.filter(type => type >= 0).length, Math.min(total, problem.cellCount));
-        assert.ok(scoreOf(problem, result) <= scoreOf(problem, start) + 1e-12);
+        assert.ok(scoreOf(adapted, result) <= scoreOf(adapted, start) + 1e-12);
         assert.deepEqual(solvePicture(problem), result);
     }
 });

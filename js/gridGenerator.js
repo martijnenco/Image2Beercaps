@@ -130,7 +130,7 @@ export function buildColorCosts(cells, beercaps) {
  * @param {Object} gridDimensions - Grid dimensions {width, height, layout}
  * @param {Function} progressCallback - Optional callback for progress updates
  * @param {Object} [options]
- * @param {Function} [options.buildCosts] - (cells, beercaps) => cost table (or a promise for one),
+ * @param {Function} [options.buildCosts] - (cells, beercaps, gridDimensions) => cost table (or a promise for one),
  *     laid out like buildColorCosts; any finite numbers, lower = better
  * @param {Function} [options.buildPicture] - (cells, beercaps, gridDimensions) => input of
  *     createPictureScore without costs (or a promise for it). If given, the assignment with the
@@ -176,7 +176,7 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
         console.warn(`Not enough beercaps: ${totalCaps} available, ${numCells} needed`);
     }
     
-    const costs = await buildCosts(cellColors, beercaps);
+    const costs = await buildCosts(cellColors, beercaps, gridDimensions);
     const picture = buildPicture ? await buildPicture(cellColors, beercaps, gridDimensions) : null;
     
     // Step 3: Assignment, as a beercap index per cell

@@ -1,6 +1,7 @@
 // Improves a mosaic as a whole picture by swapping caps between cells and using spare caps
 
 import { createPictureScore } from './pictureScore.js';
+import { fitTones } from './toneFit.js';
 import { solveByType } from './typeSolver.js';
 
 // Random moves per cell, and the most for one mosaic
@@ -14,6 +15,9 @@ const MAX_FINAL_MOVES = 60e6;
 // the first to the second share of the average score per cell.
 const START_TEMPERATURE = 0.3;
 const END_TEMPERATURE = 0.003;
+
+// Rounds of adapting the tones to the caps
+const TONE_ROUNDS = 2;
 
 const PROGRESS_STEPS = 100;
 const SOLVER_PROGRESS_SHARE = 0.2;
@@ -172,12 +176,44 @@ export function improvePicture({ picture, capacities, assignment, seed = SEED, m
 }
 
 /**
- * Solve cell by cell first, then improve the result as a whole picture
+ * Same problem, but with tones that the caps can show better: in turn, assign the caps cell by cell
+ * and move the tones towards what the caps show
+ * @param {Object} problem - See solvePicture
+ * @returns {Object} Problem with new costs and picture.targets
+ */
+export function adaptTones(problem) {
+    const { costs, cellCount, typeCount, picture } = problem;
+    const { targets, capColors } = picture;
+    const original = Float64Array.from({ length: cellCount }, (_, i) => targets[i * 3]);
+    let adapted = problem;
+    for (let round = 0; round < TONE_ROUNDS; round++) {
+        const assignment = solveByType(adapted);
+        const shown = Array.from(assignment, type => type < 0 ? NaN : capColors[type * 3]);
+        const tones = fitTones(original, shown);
+        const newTargets = Float64Array.from(targets);
+        const newCosts = Float64Array.from(costs);
+        for (let i = 0; i < cellCount; i++) {
+            newTargets[i * 3] = tones[i];
+            // Costs may contain more than lightness, so only replace that part
+            for (let j = 0; j < typeCount; j++) {
+                newCosts[i * typeCount + j] +=
+                    (tones[i] - capColors[j * 3]) ** 2 - (original[i] - capColors[j * 3]) ** 2;
+            }
+        }
+        adapted = { ...problem, costs: newCosts, picture: { ...picture, targets: newTargets } };
+    }
+    return adapted;
+}
+
+/**
+ * Adapt the tones, solve cell by cell, then improve the result as a whole picture. The score that is
+ * improved is the one of the problem returned by adaptTones.
  * @param {Object} problem - Input of solveByType, plus picture
  * @param {Object} problem.picture - Input of createPictureScore, without costs
  * @returns {Int32Array} Type index per cell, or -1 for a cell without a cap
  */
-export function solvePicture({ costs, cellCount, typeCount, capacities, picture, onProgress = () => {} }) {
+export function solvePicture({ onProgress = () => {}, ...problem }) {
+    const { costs, cellCount, typeCount, capacities, picture } = adaptTones(problem);
     const assignment = solveByType({
         costs, cellCount, typeCount, capacities,
         onProgress: fraction => onProgress(fraction * SOLVER_PROGRESS_SHARE)

@@ -278,6 +278,16 @@
                   <p class="upload-hint">Supports JPG, PNG, GIF, WebP</p>
                 </div>
                 <img id="target-image-preview" class="target-preview hidden" alt="Target image preview">
+                <div class="readable-only">
+                  <div id="focus-area-layer" class="focus-area-layer hidden">
+                    <div id="focus-area-box" class="focus-area-box hidden"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="focus-area-setting readable-only">
+                <button id="focus-area-btn" class="btn btn-secondary btn-sm" disabled>Mark important area</button>
+                <p id="focus-area-hint" class="matching-description" aria-live="polite"></p>
               </div>
 
               <div id="grid-info" class="grid-info">
@@ -354,6 +364,24 @@
                   </div>
                 </div>
                 <p id="matching-description" class="matching-description"></p>
+                <div class="matching-choice distance-choice readable-only">
+                  <span class="layout-label">Seen from:</span>
+                  <div class="toggle-group">
+                    <input type="radio" id="distance-close" name="distance" value="close">
+                    <label for="distance-close" class="toggle-option">Close up</label>
+                    <input type="radio" id="distance-away" name="distance" value="away" checked>
+                    <label for="distance-away" class="toggle-option">A few meters away</label>
+                  </div>
+                  <button class="help-icon" data-popover="distance-help" aria-label="Help">?</button>
+                  <div class="popover" id="distance-help">
+                    <div class="popover-content">
+                      <h4>👀 Viewing Distance</h4>
+                      <p><strong>Close up:</strong> Calm areas and sharp outlines.</p>
+                      <p><strong>A few meters away:</strong> Mixes light and dark caps, which blend together from a
+                        distance and give better tones.</p>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div class="rotate-setting">

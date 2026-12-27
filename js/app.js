@@ -6,6 +6,7 @@ import { generateMosaic, generateMosaicOptimized, createBeercapCodes, generateLe
 import { cellCentre, mosaicSize } from './geometry.js';
 import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
 import { setupTargetSize } from './targetSizeControl.js';
+import { setupFocusArea } from './focusArea.js';
 import { initMatchingMode, getMatching } from './matchingMode.js';
 import { startCamera, stopCamera, scanImage, drawScanPreview } from './scanner.js';
 import { centreSquare } from './orientation.js';
@@ -24,6 +25,7 @@ let currentMosaic = null;
 let beercapCodes = null;
 let currentLayout = 'hex'; // 'square' or 'hex'
 let targetSize = null; // Size settings block
+let focusArea = null; // Important area on the target image
 
 // DOM Elements
 const beercapList = document.getElementById('beercap-list');
@@ -63,6 +65,7 @@ async function init() {
   loadSavedLayout();
   targetSize = setupTargetSize({ getPlan: getMosaicPlan, onChange: updateGridInfo });
   initMatchingMode();
+  focusArea = setupFocusArea();
   setupRotationSetting();
   loadSavedTargetImage();
   setupEventListeners();
@@ -490,7 +493,12 @@ async function handleGenerateMosaic() {
   };
 
   // Use setTimeout to allow UI to update, then run async
-  const matching = getMatching(isRotationEnabled());
+  const focusBox = focusArea.getBox();
+  const matching = getMatching(isRotationEnabled(), focusBox && {
+    box: focusBox,
+    imageWidth: targetImage.naturalWidth || targetImage.width,
+    imageHeight: targetImage.naturalHeight || targetImage.height
+  });
 
   setTimeout(async () => {
     try {
