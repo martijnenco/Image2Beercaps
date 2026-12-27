@@ -7,10 +7,11 @@ import { cellCentre, mosaicSize } from './geometry.js';
 import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
 import { setupTargetSize } from './targetSizeControl.js';
 import { initMatchingMode, getMatching } from './matchingMode.js';
-import { startCamera, stopCamera, scanImage, drawDetectionOverlay } from './scanner.js';
+import { startCamera, stopCamera, scanImage, drawScanPreview } from './scanner.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
 import { setupLibraryTransfer } from './libraryTransferUi.js';
+import { median, radiusToSlider, sliderToRadius } from './capGeometry.js';
 
 // Application state
 let targetImage = null;
@@ -774,6 +775,7 @@ function handleDownloadCsv() {
 
 let scanStream = null;
 let scanResults = null;
+let scanRun = 0; // Goes up when a scan starts or is dropped, so late results are ignored
 
 function setupScanModal() {
   const modal = document.getElementById('scan-modal');
@@ -819,6 +821,19 @@ function setupScanModal() {
 
   // Add to library
   addBtn.addEventListener('click', addScannedCapsToLibrary);
+
+  // Cap size: show the chosen size while dragging, detect again on release
+  const sizeSlider = document.getElementById('scan-size-slider');
+  const chosenRadius = () => {
+    const { width, height } = scanResults.sourceCanvas;
+    return sliderToRadius(Number(sizeSlider.value), width, height);
+  };
+  sizeSlider.addEventListener('input', () => {
+    if (scanResults) drawScanPreview(document.getElementById('scan-canvas'), scanResults, chosenRadius());
+  });
+  sizeSlider.addEventListener('change', () => {
+    if (scanResults) processScanImage(scanResults.sourceCanvas, chosenRadius());
+  });
 }
 
 function openScanModal() {
@@ -832,6 +847,7 @@ function closeScanModal() {
   modal.classList.remove('active');
   stopScanCamera();
   scanResults = null;
+  scanRun++;
 }
 
 async function startScanCamera() {
@@ -858,6 +874,12 @@ async function handleScanPhotoUpload(event) {
   const img = new Image();
   img.onload = async () => {
     await processScanImage(img);
+    URL.revokeObjectURL(img.src);
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(img.src);
+    event.target.value = '';
+    alert('Could not open this photo. Try a JPEG or PNG.');
   };
   img.src = URL.createObjectURL(file);
 }
@@ -880,7 +902,8 @@ async function handleCameraCapture() {
   await processScanImage(canvas);
 }
 
-async function processScanImage(imageSource) {
+async function processScanImage(imageSource, capRadius = null) {
+  const run = ++scanRun;
   const progressDiv = document.getElementById('scan-progress');
   const progressFill = document.getElementById('scan-progress-fill');
   const progressText = document.getElementById('scan-progress-text');
@@ -888,33 +911,37 @@ async function processScanImage(imageSource) {
   const previewCanvas = document.getElementById('scan-canvas');
   const photoArea = document.getElementById('scan-photo-area');
   const cameraArea = document.getElementById('scan-camera-area');
+  const sizeSlider = document.getElementById('scan-size-slider');
 
   // Show progress
   progressDiv.classList.remove('hidden');
   photoArea.classList.add('hidden');
   cameraArea.classList.add('hidden');
+  sizeSlider.disabled = true;
 
   const updateProgress = (message, percent) => {
+    if (run !== scanRun) return;
     progressFill.style.width = `${percent}%`;
     progressText.textContent = message;
   };
 
   try {
     // Scan the image
-    scanResults = await scanImage(imageSource, {
-      minRadius: 15,
-      maxRadius: 40,
+    const results = await scanImage(imageSource, {
+      capRadius,
       matchThreshold: 0.35 // ORB feature matching threshold (higher = stricter)
     }, updateProgress);
+    if (run !== scanRun) return;
+    scanResults = results;
 
     // Show preview with detections
-    const ctx = previewCanvas.getContext('2d');
-    previewCanvas.width = scanResults.sourceCanvas.width;
-    previewCanvas.height = scanResults.sourceCanvas.height;
-    ctx.drawImage(scanResults.sourceCanvas, 0, 0);
+    drawScanPreview(previewCanvas, scanResults);
 
-    // Draw detection overlay
-    drawDetectionOverlay(previewCanvas, scanResults.circles, scanResults.clusters);
+    const { sourceCanvas, circles } = scanResults;
+    if (circles.length > 0 && !capRadius) {
+      const radius = median(circles.map(circle => circle.radius));
+      sizeSlider.value = radiusToSlider(radius, sourceCanvas.width, sourceCanvas.height);
+    }
 
     // Update UI
     document.getElementById('scan-circle-count').textContent = scanResults.circles.length;
@@ -925,10 +952,13 @@ async function processScanImage(imageSource) {
     displayScanClusters(scanResults.clusters);
 
   } catch (error) {
+    if (run !== scanRun) return;
     console.error('Scan error:', error);
     progressText.textContent = 'Error: ' + error.message;
     progressDiv.classList.add('hidden');
     photoArea.classList.remove('hidden');
+  } finally {
+    if (run === scanRun) sizeSlider.disabled = false;
   }
 }
 
@@ -1074,6 +1104,9 @@ function resetScanModal() {
   addBtn.disabled = true;
   addBtn.textContent = 'Add All to Library';
   scanResults = null;
+  scanRun++;
+  const sizeSlider = document.getElementById('scan-size-slider');
+  sizeSlider.value = sizeSlider.defaultValue;
 
   stopScanCamera();
 }

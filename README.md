@@ -87,6 +87,7 @@ The scanner uses:
 - Spread caps evenly with some space between them
 - Use good, even lighting to avoid shadows
 - Keep caps flat (not overlapping)
+- Any photo resolution works; the cap size is found automatically. If caps are missed, set it with the **Cap size** slider under the photo
 
 **Back up or move your library**  
 **Export** saves a zip with `library.json` and an `images` folder. **Import** reads that zip again, also after you unpacked and re-zipped it, and asks what to do:
@@ -223,6 +224,8 @@ image2beercaps/
 │   ├── solverWorker.js # Background worker
 │   ├── solverJobs.js   # Jobs the worker can run
 │   ├── scanner.js      # Beercap photo detection & clustering
+│   ├── capDetector.js  # Finds caps of any size in a photo
+│   ├── capGeometry.js  # Circle math for the scanner
 │   ├── libraryTransfer.js   # Library <-> zip or JSON file, with all checks
 │   ├── libraryTransferUi.js # Export and Import buttons
 │   ├── zip.js          # Zip reader and writer

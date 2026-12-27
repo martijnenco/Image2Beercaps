@@ -543,6 +543,11 @@
             <div class="scan-detection-info">
               <span id="scan-circle-count">0</span> caps detected
             </div>
+            <label class="scan-size" for="scan-size-slider">
+              <span>Cap size</span>
+              <input type="range" id="scan-size-slider" min="0" max="100" value="50">
+            </label>
+            <p class="scan-hint">Caps missed or circles off? Set the size until the ring matches a cap.</p>
           </div>
 
           <!-- Detection progress -->
@@ -563,8 +568,8 @@
               <h4 class="scan-section-title existing">📦 Matches Existing (<span id="scan-existing-count">0</span>)</h4>
               <div id="scan-existing-clusters" class="scan-clusters"></div>
             </div>
-            <div id="scan-empty-message" class="scan-hint hidden">No beercaps detected. Try a photo with better lighting
-              and contrast.</div>
+            <div id="scan-empty-message" class="scan-hint hidden">No beercaps detected. Set the cap size above, or try a photo with
+              better lighting and contrast.</div>
           </div>
         </div>
 
