@@ -1024,11 +1024,55 @@ h4 {
   justify-content: center;
 }
 
-#beercap-preview img {
-  max-width: 100px;
-  max-height: 100px;
+.cropper {
+  width: 100%;
+  max-width: 250px;
+}
+
+.cropper-stage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--bg-primary);
+  border-radius: var(--radius-md);
+  cursor: move;
+  touch-action: none;
+}
+
+.cropper-stage:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.cropper-controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 0.75rem 0 0.5rem;
+}
+
+.cropper-zoom {
+  flex: 1;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.cropper-zoom input {
+  display: block;
+  width: 100%;
+  accent-color: var(--accent-primary);
+}
+
+.cropper-preview {
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   border: 2px solid var(--accent-primary);
+}
+
+.cropper-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .modal-footer {
