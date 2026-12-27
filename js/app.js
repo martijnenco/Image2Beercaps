@@ -2,7 +2,8 @@
 
 import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount } from './storage.js';
 import { extractAverageColor, rgbToHex, getContrastColor, colorDistance, resizeAndCompressImage } from './colorUtils.js';
-import { calculateGridDimensions, generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend, HEX_VERTICAL_FACTOR } from './gridGenerator.js';
+import { calculateGridDimensions, generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV, generateLegend } from './gridGenerator.js';
+import { cellCentre, mosaicSize } from './geometry.js';
 import { initWasm, isWasmReady, isThreaded, getThreadCount } from './wasmLoader.js';
 import { initGpu, isGpuReady, getGpuInfo, getGpuDiagnostic } from './gpuSolver.js';
 import { startCamera, stopCamera, scanImage, drawDetectionOverlay } from './scanner.js';
@@ -589,27 +590,21 @@ async function handleGenerateMosaic() {
 function renderVisualPreview(grid, dimensions) {
   const canvas = visualCanvas;
   const ctx = canvas.getContext('2d');
-  const isHex = dimensions.layout === 'hex';
+  const { layout } = dimensions;
+  const size = mosaicSize(dimensions.width, dimensions.height, layout);
 
   // Calculate cell size for a reasonable canvas size
   const maxCanvasWidth = 1200;
   const maxCanvasHeight = 800;
 
-  const cellSize = Math.min(
-    Math.floor(maxCanvasWidth / dimensions.width),
-    Math.floor(maxCanvasHeight / (dimensions.height * (isHex ? HEX_VERTICAL_FACTOR : 1))),
+  const cellSize = Math.max(1, Math.min(
+    Math.floor(maxCanvasWidth / size.width),
+    Math.floor(maxCanvasHeight / size.height),
     50 // Maximum cell size
-  );
+  ));
 
-  // Calculate canvas size based on layout
-  if (isHex) {
-    // Hex layout: account for offset and vertical packing
-    canvas.width = dimensions.width * cellSize + cellSize / 2; // Extra half for offset
-    canvas.height = cellSize + (dimensions.height - 1) * cellSize * HEX_VERTICAL_FACTOR;
-  } else {
-    canvas.width = dimensions.width * cellSize;
-    canvas.height = dimensions.height * cellSize;
-  }
+  canvas.width = Math.ceil(size.width * cellSize);
+  canvas.height = Math.ceil(size.height * cellSize);
 
   // Draw each cell
   const imageCache = new Map();
@@ -619,7 +614,7 @@ function renderVisualPreview(grid, dimensions) {
 
   if (uniqueImages.length === 0) {
     // No images, just draw colors
-    drawGridWithColors(ctx, grid, cellSize, isHex);
+    drawGridWithColors(ctx, grid, cellSize, layout);
     return;
   }
 
@@ -630,34 +625,19 @@ function renderVisualPreview(grid, dimensions) {
       imageCache.set(imgData, img);
       loaded++;
       if (loaded === uniqueImages.length) {
-        drawGridWithImages(ctx, grid, cellSize, imageCache, isHex);
+        drawGridWithImages(ctx, grid, cellSize, imageCache, layout);
       }
     };
     img.src = imgData;
   });
 }
 
-function getHexPosition(rowIndex, colIndex, cellSize) {
-  // Even rows (0, 2, 4...) are offset by half cell width
-  const xOffset = (rowIndex % 2 === 0) ? cellSize / 2 : 0;
-  const x = colIndex * cellSize + xOffset;
-  const y = rowIndex * cellSize * HEX_VERTICAL_FACTOR;
-  return { x, y };
-}
-
-function drawGridWithColors(ctx, grid, cellSize, isHex = false) {
+function drawGridWithColors(ctx, grid, cellSize, layout) {
   grid.forEach((row, rowIndex) => {
     row.forEach((cell, colIndex) => {
-      let x, y;
-
-      if (isHex) {
-        const pos = getHexPosition(rowIndex, colIndex, cellSize);
-        x = pos.x;
-        y = pos.y;
-      } else {
-        x = colIndex * cellSize;
-        y = rowIndex * cellSize;
-      }
+      const centre = cellCentre(rowIndex, colIndex, layout);
+      const x = (centre.x - 0.5) * cellSize;
+      const y = (centre.y - 0.5) * cellSize;
 
       ctx.fillStyle = rgbToHex(cell.beercapColor);
 
@@ -671,19 +651,12 @@ function drawGridWithColors(ctx, grid, cellSize, isHex = false) {
   });
 }
 
-function drawGridWithImages(ctx, grid, cellSize, imageCache, isHex = false) {
+function drawGridWithImages(ctx, grid, cellSize, imageCache, layout) {
   grid.forEach((row, rowIndex) => {
     row.forEach((cell, colIndex) => {
-      let x, y;
-
-      if (isHex) {
-        const pos = getHexPosition(rowIndex, colIndex, cellSize);
-        x = pos.x;
-        y = pos.y;
-      } else {
-        x = colIndex * cellSize;
-        y = rowIndex * cellSize;
-      }
+      const centre = cellCentre(rowIndex, colIndex, layout);
+      const x = (centre.x - 0.5) * cellSize;
+      const y = (centre.y - 0.5) * cellSize;
 
       // Always clip to circle (beercaps are round!)
       ctx.save();

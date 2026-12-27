@@ -1,6 +1,8 @@
 // Grid calculation and mosaic generation logic
 
-import { getRegionAverageColor, findBestMatch, colorDistance } from './colorUtils.js';
+import { findBestMatch, colorDistance } from './colorUtils.js';
+import { chooseGrid } from './geometry.js';
+import { sampleCellColors } from './imageSampling.js';
 import { initWasm, hungarianWasm, isWasmReady } from './wasmLoader.js';
 import { initGpu, isGpuReady, solveMosaicAssignmentGPU, hungarianGPU } from './gpuSolver.js';
 
@@ -143,11 +145,8 @@ function hungarianAlgorithmJS(costMatrix) {
     return assignment;
 }
 
-// Hexagonal packing vertical factor (cos 30° ≈ 0.866)
-export const HEX_VERTICAL_FACTOR = 0.866;
-
 /**
- * Calculate optimal grid dimensions based on total caps and image aspect ratio
+ * Calculate the grid that best matches the image's aspect ratio without exceeding the total caps
  * @param {number} totalCaps - Total available beercaps
  * @param {number} imageWidth - Original image width
  * @param {number} imageHeight - Original image height
@@ -155,90 +154,15 @@ export const HEX_VERTICAL_FACTOR = 0.866;
  * @returns {Object} Grid dimensions {width, height, totalCells, layout}
  */
 export function calculateGridDimensions(totalCaps, imageWidth, imageHeight, layout = 'hex') {
-    const aspectRatio = imageWidth / imageHeight;
-    
-    if (layout === 'hex') {
-        // In hexagonal packing:
-        // - Rows are packed tighter vertically (factor of ~0.866)
-        // - Even rows are offset, so effective aspect ratio changes
-        // - We need to account for the visual aspect ratio being different from grid aspect ratio
-        
-        // Adjust aspect ratio for hex packing visual appearance
-        const visualAspectRatio = aspectRatio / HEX_VERTICAL_FACTOR;
-        
-        let gridWidth = Math.sqrt(totalCaps * visualAspectRatio);
-        let gridHeight = Math.sqrt(totalCaps / visualAspectRatio);
-        
-        gridWidth = Math.floor(gridWidth);
-        gridHeight = Math.floor(gridHeight);
-        
-        gridWidth = Math.max(1, gridWidth);
-        gridHeight = Math.max(1, gridHeight);
-        
-        // Calculate total cells accounting for hex layout
-        // In hex, we can fit more rows in the same vertical space
-        let totalCells = calculateHexTotalCells(gridWidth, gridHeight);
-        
-        // Adjust to maximize usage without exceeding
-        while (calculateHexTotalCells(gridWidth + 1, gridHeight) <= totalCaps) {
-            gridWidth++;
-        }
-        while (calculateHexTotalCells(gridWidth, gridHeight + 1) <= totalCaps) {
-            gridHeight++;
-        }
-        
-        totalCells = calculateHexTotalCells(gridWidth, gridHeight);
-        
-        return {
-            width: gridWidth,
-            height: gridHeight,
-            totalCells: totalCells,
-            layout: 'hex'
-        };
-    } else {
-        // Square grid - original logic
-        let gridWidth = Math.sqrt(totalCaps * aspectRatio);
-        let gridHeight = Math.sqrt(totalCaps / aspectRatio);
-        
-        gridWidth = Math.floor(gridWidth);
-        gridHeight = Math.floor(gridHeight);
-        
-        gridWidth = Math.max(1, gridWidth);
-        gridHeight = Math.max(1, gridHeight);
-        
-        while ((gridWidth + 1) * gridHeight <= totalCaps) {
-            gridWidth++;
-        }
-        while (gridWidth * (gridHeight + 1) <= totalCaps) {
-            gridHeight++;
-        }
-        
-        return {
-            width: gridWidth,
-            height: gridHeight,
-            totalCells: gridWidth * gridHeight,
-            layout: 'square'
-        };
-    }
-}
-
-/**
- * Calculate total cells in a hexagonal grid
- * Even rows (0-indexed: 0, 2, 4...) have full width, odd rows have full width too
- * @param {number} width - Grid width
- * @param {number} height - Grid height
- * @returns {number} Total cells
- */
-function calculateHexTotalCells(width, height) {
-    // All rows have the same width in our implementation
-    return width * height;
+    const { cols, rows } = chooseGrid(imageWidth / imageHeight, layout, { maxCaps: totalCaps });
+    return { width: cols, height: rows, totalCells: cols * rows, layout };
 }
 
 /**
  * Generate mosaic grid from target image and beercap inventory
  * @param {HTMLImageElement} targetImage - Target image element
  * @param {Array} beercaps - Array of beercap objects with color and quantity
- * @param {Object} gridDimensions - Grid dimensions {width, height}
+ * @param {Object} gridDimensions - Grid dimensions {width, height, layout}
  * @returns {Object} Mosaic result {grid, usageStats}
  */
 export function generateMosaic(targetImage, beercaps, gridDimensions) {
@@ -251,8 +175,7 @@ export function generateMosaic(targetImage, beercaps, gridDimensions) {
     
     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     
-    const cellWidth = canvas.width / gridDimensions.width;
-    const cellHeight = canvas.height / gridDimensions.height;
+    const cellColors = sampleCellColors(imageData, gridDimensions);
     
     // Create working copy of beercaps with remaining counts
     const inventory = beercaps.map(b => ({
@@ -267,20 +190,7 @@ export function generateMosaic(targetImage, beercaps, gridDimensions) {
     for (let row = 0; row < gridDimensions.height; row++) {
         const gridRow = [];
         for (let col = 0; col < gridDimensions.width; col++) {
-            // Calculate the region in the source image for this cell
-            const startX = Math.floor(col * cellWidth);
-            const startY = Math.floor(row * cellHeight);
-            const regionWidth = Math.ceil(cellWidth);
-            const regionHeight = Math.ceil(cellHeight);
-            
-            // Get average color of this region
-            const targetColor = getRegionAverageColor(
-                imageData, 
-                startX, 
-                startY, 
-                regionWidth, 
-                regionHeight
-            );
+            const targetColor = cellColors[row * gridDimensions.width + col].color;
             
             // Find best matching beercap
             const bestMatch = findBestMatch(targetColor, inventory);
@@ -337,7 +247,7 @@ export function generateMosaic(targetImage, beercaps, gridDimensions) {
  * 
  * @param {HTMLImageElement} targetImage - Target image element
  * @param {Array} beercaps - Array of beercap objects with color and quantity
- * @param {Object} gridDimensions - Grid dimensions {width, height}
+ * @param {Object} gridDimensions - Grid dimensions {width, height, layout}
  * @param {Function} progressCallback - Optional callback for progress updates
  * @returns {Promise<Object>} Mosaic result {grid, usageStats}
  */
@@ -353,16 +263,6 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
     
     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     
-    const isHex = gridDimensions.layout === 'hex';
-    
-    // For hex layout, rows are packed tighter vertically
-    const effectiveHeight = isHex 
-        ? canvas.height / (1 + (gridDimensions.height - 1) * HEX_VERTICAL_FACTOR)
-        : canvas.height / gridDimensions.height;
-    
-    const cellWidth = canvas.width / gridDimensions.width;
-    const cellHeight = effectiveHeight;
-    
     const numCells = gridDimensions.width * gridDimensions.height;
     
     // Step 1: Extract target colors for all cells
@@ -371,40 +271,7 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
         await yieldToUI();
     }
     
-    const cellColors = [];
-    for (let row = 0; row < gridDimensions.height; row++) {
-        for (let col = 0; col < gridDimensions.width; col++) {
-            // Calculate position - hex layout offsets even rows
-            let startX, startY;
-            
-            if (isHex) {
-                // Even rows (0, 2, 4...) are offset by half cell width
-                const xOffset = (row % 2 === 0) ? cellWidth / 2 : 0;
-                startX = Math.floor(col * cellWidth + xOffset);
-                startY = Math.floor(row * cellHeight * HEX_VERTICAL_FACTOR);
-            } else {
-                startX = Math.floor(col * cellWidth);
-                startY = Math.floor(row * cellHeight);
-            }
-            
-            const regionWidth = Math.ceil(cellWidth);
-            const regionHeight = Math.ceil(cellHeight);
-            
-            const targetColor = getRegionAverageColor(
-                imageData, 
-                startX, 
-                startY, 
-                regionWidth, 
-                regionHeight
-            );
-            
-            cellColors.push({
-                row,
-                col,
-                color: targetColor
-            });
-        }
-    }
+    const cellColors = sampleCellColors(imageData, gridDimensions);
     
     // Step 2: Expand beercap inventory into individual slots
     if (progressCallback) {
