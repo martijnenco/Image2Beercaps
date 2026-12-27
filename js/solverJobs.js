@@ -2,11 +2,13 @@
 // name: (payload, onProgress) => result
 // Payload and result must be structured-cloneable; onProgress takes a fraction (0 to 1).
 
+import { solvePicture } from './pictureSearch.js';
 import { solveByType } from './typeSolver.js';
 import { capFeatures, cellFeatures, angleTable, assignedAngles } from './orientation.js';
 
 export const SOLVER_JOBS = {
     solveByType: (payload, onProgress) => solveByType({ ...payload, onProgress }),
+    solvePicture: (payload, onProgress) => solvePicture({ ...payload, onProgress }),
     // Best angle of the cap in each cell
     assignedAngles: ({ target, gridDimensions, capImages, assignments, steps }) =>
         assignedAngles(cellFeatures(target, gridDimensions, steps), capFeatures(capImages, steps), assignments),

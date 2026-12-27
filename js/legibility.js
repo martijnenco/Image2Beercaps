@@ -121,3 +121,21 @@ export function legibilityCosts({ cellLab, capLab, targetLightness }, options = 
 export function buildLegibilityCosts(cells, beercaps) {
     return legibilityCosts(prepareLegibility(cells, beercaps));
 }
+
+/**
+ * What the whole mosaic should look like, for generateMosaicOptimized's buildPicture option
+ * @param {Array} cells - Cells {color}, row by row
+ * @param {Array} beercaps - Array of beercap objects with color and quantity
+ * @param {Object} gridDimensions - Grid dimensions {width, height, layout}
+ * @returns {Object} Input of createPictureScore, without costs
+ */
+export function buildLegibilityPicture(cells, beercaps, { width, height, layout }) {
+    const { cellLab, capLab, targetLightness } = prepareLegibility(cells, beercaps);
+    return {
+        cols: width,
+        rows: height,
+        layout,
+        targets: Float64Array.from(cellLab.flatMap(({ a, b }, i) => [targetLightness[i], a, b])),
+        capColors: Float64Array.from(capLab.flatMap(({ L, a, b }) => [L, a, b]))
+    };
+}

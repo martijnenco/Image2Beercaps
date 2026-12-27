@@ -132,11 +132,14 @@ export function buildColorCosts(cells, beercaps) {
  * @param {Object} [options]
  * @param {Function} [options.buildCosts] - (cells, beercaps) => cost table (or a promise for one),
  *     laid out like buildColorCosts; any finite numbers, lower = better
+ * @param {Function} [options.buildPicture] - (cells, beercaps, gridDimensions) => input of
+ *     createPictureScore without costs (or a promise for it). If given, the assignment with the
+ *     lowest cost is then improved as a whole picture, see pictureSearch.js
  * @param {boolean} [options.rotateCaps] - Turn each cap to the angle that best continues the image.
  *     Grid cells hold it as angle: degrees, clockwise on screen, 0 = cap image as stored
  * @returns {Promise<Object>} Mosaic result {grid, usageStats}
  */
-export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null, { buildCosts = buildColorCosts, rotateCaps = false } = {}) {
+export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null, { buildCosts = buildColorCosts, buildPicture = null, rotateCaps = false } = {}) {
     // Helper to yield control to the browser for UI updates
     const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
     const canvas = document.createElement('canvas');
@@ -171,18 +174,20 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
     }
     
     const costs = await buildCosts(cellColors, beercaps);
+    const picture = buildPicture ? await buildPicture(cellColors, beercaps, gridDimensions) : null;
     
-    // Step 3: Optimal assignment, as a beercap index per cell
+    // Step 3: Assignment, as a beercap index per cell
     if (progressCallback) {
         progressCallback('Optimizing assignments...', 30);
         await yieldToUI();
     }
     
-    const assignments = await runSolverJob('solveByType', {
+    const assignments = await runSolverJob(picture ? 'solvePicture' : 'solveByType', {
         costs,
         cellCount: numCells,
         typeCount: beercaps.length,
-        capacities
+        capacities,
+        ...(picture && { picture })
     }, fraction => {
         if (progressCallback) {
             progressCallback('Optimizing assignments...', 30 + Math.round(fraction * 50));

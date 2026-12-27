@@ -498,7 +498,7 @@ async function handleGenerateMosaic() {
 
       // Use optimized algorithm for global matching
       const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress, {
-        buildCosts: matching.buildCosts,
+        ...matching.options,
         rotateCaps: isRotationEnabled()
       });
       currentMosaic = result;

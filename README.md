@@ -152,6 +152,14 @@ The cost depends on the matching you choose:
 - **Readable picture** (default): mostly the difference in lightness, with hue counting less. The image's tones are first stretched or squeezed to the range from dark to light that your caps can show.
 - **Closest colors**: the perceptually weighted color distance.
 
+**Readable picture** then goes one step further. It scores the mosaic as a whole and swaps caps between cells, or for spare ones, as long as that makes the picture better. The score adds up:
+
+- the cost of every cap in its cell, as above
+- the error averaged over each cell and its neighbours, so that a cap that is too dark can be balanced by a lighter one next to it
+- how well differences between neighbouring cells match the image, above all along the outlines of shapes
+
+This keeps shapes visible when most of your caps are the same: that cap no longer fills both a shape and its background.
+
 The solver adds cells one at a time. Each new cell takes the cheapest chain of moves (it takes cap type A, a cell on A moves to B, and so on) that ends at a type with a cap to spare. Identical caps are handled together as one type, so large quantities of the same cap add little work.
 
 ## Getting Started
@@ -254,6 +262,8 @@ image2beercaps/
 │   ├── matchingMode.js      # Matching setting
 │   ├── oklab.js             # OKLab color conversion
 │   ├── orientation.js       # Best angle of a cap in a cell
+│   ├── pictureScore.js      # Score of a whole mosaic for "Readable picture"
+│   ├── pictureSearch.js     # Improves that score by swapping caps
 │   ├── scanMatching.js      # Library matches in the scan results
 │   ├── scanner.js           # Beercap photo detection & clustering
 │   ├── solverClient.js      # Runs solver jobs in the worker, or directly as fallback

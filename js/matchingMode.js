@@ -1,7 +1,7 @@
-// The "Matching" setting: which cost table the mosaic is optimized for
+// The "Matching" setting: what the mosaic is optimized for
 
 import { buildColorCosts } from './gridGenerator.js';
-import { buildLegibilityCosts } from './legibility.js';
+import { buildLegibilityCosts, buildLegibilityPicture } from './legibility.js';
 
 const STORAGE_MATCHING_KEY = 'beercap_matching';
 const DEFAULT_MODE = 'readable';
@@ -9,6 +9,7 @@ const DEFAULT_MODE = 'readable';
 const MODES = {
     readable: {
         buildCosts: buildLegibilityCosts,
+        buildPicture: buildLegibilityPicture,
         description: 'Gets light and dark right first, so the picture is easier to recognize. Colors can be off.',
         resultNote: 'Optimized for a readable picture: light and dark first, so the color error can be higher than with "Closest colors"'
     },
@@ -49,11 +50,11 @@ export function initMatchingMode() {
 
 /**
  * The currently selected matching
- * @returns {{mode: string, buildCosts: Function, resultNote: string}} Mode, buildCosts option for
+ * @returns {{mode: string, options: Object, resultNote: string}} Mode, options for
  *     generateMosaicOptimized, and a line for the statistics
  */
 export function getMatching() {
     const mode = normalizeMatchingMode(document.querySelector('input[name="matching"]:checked')?.value);
-    const { buildCosts, resultNote } = MODES[mode];
-    return { mode, buildCosts, resultNote };
+    const { buildCosts, buildPicture, resultNote } = MODES[mode];
+    return { mode, options: { buildCosts, buildPicture }, resultNote };
 }
