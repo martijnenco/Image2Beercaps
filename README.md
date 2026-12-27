@@ -24,8 +24,8 @@
 
 - **Beercap Library Management** — Upload photos of your beercaps, auto-extract their average colors, and track quantities
 - **📷 Beercap Scanner** — Photograph multiple caps at once; auto-detect, cluster, and count duplicates
-- **Smart Color Matching** — Uses perceptually-weighted color distance for better human-eye matching
-- **Global Optimization** — An exact solver finds the cap placement with the lowest total color error across the entire mosaic
+- **Two Ways to Match** — "Readable picture" gets light and dark right first so the image is easy to recognize; "Closest colors" gives every spot the closest cap color
+- **Global Optimization** — An exact solver finds the best cap placement across the entire mosaic
 - **Responsive** — The solver runs in a background worker, so the page stays usable
 - **Target Size** — Use all your caps, or set a smaller size as a number of caps, in cm or in inches; the best matching caps are picked from your whole library
 - **Visual Preview** — See your mosaic before you build it (circular caps, hexagonal or square layout)
@@ -119,10 +119,15 @@ Cost Table: For each grid cell × each beercap type
      as you have caps of it]
            ↓
     Optimal Assignment
-    (Minimizes total color error)
+    (Minimizes total cost)
 ```
 
 This means a cell might get a slightly worse match so that another cell can get a much better one, improving overall quality.
+
+The cost depends on the matching you choose:
+
+- **Readable picture** (default): mostly the difference in lightness, with hue counting less. The image's tones are first stretched or squeezed to the range from dark to light that your caps can show.
+- **Closest colors**: the perceptually weighted color distance.
 
 The solver adds cells one at a time. Each new cell takes the cheapest chain of moves (it takes cap type A, a cell on A moves to B, and so on) that ends at a type with a cap to spare. Identical caps are handled together as one type, so large quantities of the same cap add little work.
 
@@ -205,6 +210,9 @@ image2beercaps/
 │   ├── colorUtils.js   # Color extraction & matching
 │   ├── cropper.js      # Circle crop maths and cap position guess
 │   ├── cropperUI.js    # Crop step in the Add Beercap window
+│   ├── legibility.js   # "Readable picture" costs and tone mapping
+│   ├── matchingMode.js # Matching setting
+│   ├── oklab.js        # OKLab color conversion
 │   ├── geometry.js     # Cap positions, grid size, mapping to the image
 │   ├── gridGenerator.js # Mosaic generation
 │   ├── targetSize.js   # Target size: caps, cm or inches to grid
@@ -253,7 +261,7 @@ Works in all modern browsers (Chrome, Edge, Safari, Firefox). If module workers 
 | Feature | Implementation |
 |---------|----------------|
 | Color Extraction | Canvas API with center-weighted averaging |
-| Color Distance | Weighted Euclidean (perceptual) |
+| Color Distance | Lightness-first in OKLab, or weighted Euclidean RGB |
 | Optimization | Exact transportation solver (successive shortest paths) in a Web Worker |
 | Cap Detection | Edge-based circle detection (Sobel + Hough-like) |
 | Similarity Clustering | Color histogram comparison (Bhattacharyya) |

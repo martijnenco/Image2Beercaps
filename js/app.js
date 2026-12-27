@@ -6,6 +6,7 @@ import { generateMosaic, generateMosaicOptimized, createBeercapCodes, gridToCSV,
 import { cellCentre, mosaicSize } from './geometry.js';
 import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
 import { setupTargetSize } from './targetSizeControl.js';
+import { initMatchingMode, getMatching } from './matchingMode.js';
 import { startCamera, stopCamera, scanImage, drawDetectionOverlay } from './scanner.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
@@ -55,6 +56,7 @@ async function init() {
   loadBeercapLibrary();
   loadSavedLayout();
   targetSize = setupTargetSize({ getPlan: getMosaicPlan, onChange: updateGridInfo });
+  initMatchingMode();
   loadSavedTargetImage();
   setupEventListeners();
   updateTotalCaps();
@@ -481,19 +483,23 @@ async function handleGenerateMosaic() {
   };
 
   // Use setTimeout to allow UI to update, then run async
+  const matching = getMatching();
+
   setTimeout(async () => {
     try {
       const { dimensions } = plan;
 
-      // Use optimized algorithm for global color matching
-      const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress);
+      // Use optimized algorithm for global matching
+      const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress, {
+        buildCosts: matching.buildCosts
+      });
       currentMosaic = result;
       beercapCodes = createBeercapCodes(beercaps);
 
       renderVisualPreview(result.grid, dimensions);
       renderReferenceGrid(result.grid, beercapCodes, dimensions);
       renderLegend(beercaps, beercapCodes);
-      renderStats(result.usageStats, plan);
+      renderStats(result.usageStats, plan, matching.resultNote);
 
       // Show output section and switch to visual tab
       document.getElementById('output-section').classList.remove('hidden');
@@ -667,7 +673,7 @@ function renderLegend(beercaps, codes) {
     `).join('');
 }
 
-function renderStats(stats, plan) {
+function renderStats(stats, plan, matchingNote) {
   const sortedUsage = [...stats.beercapUsage].sort((a, b) => b.used - a.used);
 
   // Color error stats (only available with optimized algorithm)
@@ -705,7 +711,7 @@ function renderStats(stats, plan) {
         ${plan.shortfall ? `<p class="size-note">${describeShortfall(plan)}</p>` : ''}
         ${stats.avgColorError !== undefined ? `
         <p class="optimization-note">
-            ✓ Global optimization applied - colors distributed for best overall match
+            ✓ ${matchingNote}
         </p>
         ` : ''}
         <h4>Usage by Beercap</h4>
