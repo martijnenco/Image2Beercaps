@@ -57,14 +57,14 @@ function photo({ base, shapes }, {
     return { data, width: size, height: size };
 }
 
-/** The same picture out of focus: each pixel becomes the mean of its surroundings */
-function outOfFocus({ data, width, height }, reach) {
+/** The same picture out of focus: each pixel becomes the mean of its surroundings, reach px across and down */
+function outOfFocus({ data, width, height }, reach, down = reach) {
     const soft = new Uint8ClampedArray(data.length).fill(255);
     for (let i = 0; i < width * height; i++) {
         const x = i % width, y = Math.floor(i / width);
         const sum = [0, 0, 0];
         let count = 0;
-        for (let row = Math.max(0, y - reach); row <= Math.min(height - 1, y + reach); row++) {
+        for (let row = Math.max(0, y - down); row <= Math.min(height - 1, y + down); row++) {
             for (let col = Math.max(0, x - reach); col <= Math.min(width - 1, x + reach); col++) {
                 for (let c = 0; c < 3; c++) sum[c] += data[(row * width + col) * 4 + c];
                 count++;
@@ -97,6 +97,21 @@ test('a reflection does not hide that two caps are the same', () => {
     assert.equal(compareCaps(shiny, describe(capT), samePhoto).result, SAME);
 });
 
+test('a white spot in the print is not taken for a reflection', () => {
+    const spot = (u, v) => Math.hypot(u, v - 0.35) < 0.24;
+    const numbered = (...shapes) => {
+        const cap = design(RED, [ring(0.65, 0.06), box(0, -0.25, 0.7, 0.14)]);
+        cap.shapes.push([spot, [250, 250, 250]], ...shapes.map(shape => [shape, [20, 20, 20]]));
+        return cap;
+    };
+    const one = numbered(box(0, 0.46, 0.05, 0.12));
+    const other = numbered(box(0, 0.46, 0.2, 0.05));
+    const stored = describe(one);
+    assert.ok(stored.glare, 'it does look like one');
+    assert.equal(compareCaps(describe(one, { turn: 1.4, seed: 3 }), stored, samePhoto).result, SAME);
+    assert.notEqual(compareCaps(describe(other, { turn: 1.4, seed: 3 }), stored, samePhoto).result, SAME);
+});
+
 test('equal colors with other print are never the same', () => {
     for (const turn of [0, 1.2, 3.3]) {
         assert.notEqual(compareCaps(describe(capE, { turn }), describe(capT), samePhoto).result, SAME);
@@ -116,6 +131,27 @@ test('a blurred cap matches its own design, but not one that differs in a small 
     assert.notEqual(compareCaps(soft, describe(marked)).result, SAME);
     const softMarked = describeCap(outOfFocus(photo(marked, { turn: 4, seed: 8 }), 3));
     assert.notEqual(compareCaps(soft, softMarked, samePhoto).result, SAME);
+});
+
+test('a crop that is not centred on the print still matches', () => {
+    // As cut from a photo taken at an angle: the print of both caps is off to the same side
+    const marked = design(RED, [ring(0.55, 0.06), ...letterT, box(0.35, 0.2, 0.14, 0.14)]);
+    const inner = design(RED, [ring(0.55, 0.06), ...letterT]);
+    const one = describe(inner, { y: -0.13 });
+    for (const turn of [0.8, 2, Math.PI, 4.5]) {
+        assert.equal(compareCaps(describe(inner, { turn, y: -0.13, seed: 5 }), one, samePhoto).result, SAME, `turned by ${turn}`);
+        assert.notEqual(compareCaps(describe(marked, { turn, y: -0.13, seed: 5 }), one, samePhoto).result, SAME);
+    }
+});
+
+test('blur in one direction does not hide that two caps are the same, but keeps others apart', () => {
+    const marked = design(RED, [ring(0.65, 0.06), ...letterT, box(0.4, 0.2, 0.14, 0.14)]);
+    const soft = (cap, turn, seed) => describeCap(outOfFocus(photo(cap, { turn, seed }), 1, 3));
+    const one = soft(capT, 0, 2);
+    for (const turn of [Math.PI / 2, 2.4]) {
+        assert.equal(compareCaps(soft(capT, turn, 3), one, samePhoto).result, SAME, `turned by ${turn}`);
+        assert.notEqual(compareCaps(soft(marked, turn, 3), one, samePhoto).result, SAME);
+    }
 });
 
 test('plain caps are told apart by color, and from faint print', () => {
