@@ -1,5 +1,7 @@
 // Beercap Scanner - Camera/Photo detection and clustering using OpenCV.js
 
+import { capImageSize } from './colorUtils.js';
+
 let opencvReady = false;
 let opencvLoadPromise = null;
 
@@ -187,6 +189,11 @@ export function extractCapImage(sourceCanvas, circle, size = 64) {
     );
     
     return canvas;
+}
+
+/** Image to keep in the library: sharper than the ones used for matching, but not larger than in the photo */
+function storedCapImage(sourceCanvas, circle) {
+    return extractCapImage(sourceCanvas, circle, capImageSize(circle.radius * 2)).toDataURL('image/jpeg', 0.85);
 }
 
 /**
@@ -605,7 +612,7 @@ export async function scanImage(imageSource, options = {}, progressCallback = nu
             id: idx,
             count: cluster.members.length,
             color: cluster.color,
-            imageDataUrl: cluster.representative.image.toDataURL('image/jpeg', 0.85),
+            imageDataUrl: storedCapImage(canvas, cluster.representative.circle),
             members: cluster.members.map(m => m.id)
         }))
     };

@@ -164,15 +164,26 @@ export function getContrastColor(bgColor) {
 }
 
 /**
- * Maximum size for beercap images in storage
+ * Maximum width and height of beercap images in storage.
+ * Preview cells are at most 50 px, so 192 leaves room for sharp screens, rotated caps and comparing artwork,
+ * at 10-15 KB per cap (500 caps: under 10 MB stored, 75 MB of memory when all are drawn; 256 would need 130 MB).
  */
-export const BEERCAP_MAX_SIZE = 64;
+export const BEERCAP_MAX_SIZE = 192;
+
+/**
+ * Size to store a cap at: never larger than it is in the photo, as enlarging adds no detail
+ * @param {number} cropSize - Diameter of the cap in photo pixels
+ * @returns {number} Width and height for the stored image
+ */
+export function capImageSize(cropSize) {
+    return Math.max(1, Math.min(BEERCAP_MAX_SIZE, Math.round(cropSize)));
+}
 
 /**
  * Resize and compress an image to a maximum size for efficient storage
  * Uses JPEG compression for photos to minimize storage space
  * @param {string} imageDataUrl - Base64 data URL of the image
- * @param {number} maxSize - Maximum width/height (default: 64)
+ * @param {number} maxSize - Maximum width/height (default: BEERCAP_MAX_SIZE)
  * @param {number} quality - JPEG quality 0-1 (default: 0.85)
  * @returns {Promise<string>} Compressed base64 data URL
  */

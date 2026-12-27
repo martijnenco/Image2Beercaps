@@ -1,31 +1,113 @@
-// Storage module for beercap library persistence using LocalStorage
+// Storage module for the beercap library, the target image and the layout setting
+//
+// The library and the target image are in IndexedDB. They are loaded once at the start and kept in memory, so
+// reading and changing them is immediate; changes are saved in the background, in order.
 
-const STORAGE_KEY = 'beercap_library';
+import { createLibraryStore } from './libraryStore.js';
+import { createLocalBackend, createMemoryBackend, openIndexedDbBackend } from './storageBackends.js';
+
 const LAYOUT_KEY = 'beercap_layout';
-const TARGET_IMAGE_KEY = 'beercap_target_image';
+/** Set once IndexedDB is in use, to notice when it stops working */
+const IN_USE_KEY = 'beercap_indexeddb';
+
+const DAMAGED_NOTICE = 'Your saved library is damaged and could not be read. It was left as it is.';
+
+let store = null;
+let askedToPersist = false;
 
 /**
- * Get all beercaps from storage
- * @returns {Array} Array of beercap objects
+ * Load the stored data. Must finish before any other function for beercaps or the target image is used.
+ * @param {function(): void} [onChange] - Called when the library changed other than by a call from this tab:
+ *   in another tab, or because a change could not be saved and was undone
  */
-export function getBeercaps() {
+export async function initStorage(onChange = () => {}) {
+    const handlers = { onChange, onError: reportFailures };
+    const local = getLocalStorage();
+    let notice = '';
+
     try {
-        const data = localStorage.getItem(STORAGE_KEY);
-        if (!data) return [];
-        return JSON.parse(data);
+        const { backend, damaged } = await openIndexedDbBackend(local ?? createNoStorage());
+        store = await createLibraryStore(backend, handlers);
+        try {
+            local?.setItem(IN_USE_KEY, '1');
+        } catch { /* localStorage is full; this is only for a better message */ }
+        if (damaged && store.getCaps().length === 0) {
+            notice = `${DAMAGED_NOTICE} If you have an export, you can import it.`;
+        }
     } catch (e) {
-        console.error('Error reading from localStorage:', e);
-        return [];
+        console.warn('IndexedDB is not available:', e);
+        if (local) {
+            const backend = createLocalBackend(local);
+            store = await createLibraryStore(backend, handlers);
+            if (backend.isDamaged()) {
+                notice = DAMAGED_NOTICE;
+            } else if (local.getItem(IN_USE_KEY)) {
+                notice = 'Your saved library could not be opened. Nothing was deleted. Please reload the page. Caps you add now are saved separately and join your library when it opens again.';
+            }
+        } else {
+            store = await createLibraryStore(createMemoryBackend(), handlers);
+            notice = 'This browser does not allow saving here. Your library will be gone when you close this page, so export it first.';
+        }
+    }
+
+    globalThis.addEventListener?.('beforeunload', (e) => {
+        if (store.isSaving()) e.preventDefault(); // The browser asks before leaving
+    });
+    if (notice) setTimeout(() => alert(notice)); // Let the page appear first
+}
+
+function getLocalStorage() {
+    try {
+        localStorage.getItem(LAYOUT_KEY);
+        return localStorage;
+    } catch {
+        return null;
     }
 }
 
+function createNoStorage() {
+    return { getItem: () => null, removeItem() {} };
+}
+
+function reportFailures(failures) {
+    failures.forEach(({ error }) => console.error('Error saving:', error));
+    const reason = failures.some(({ error }) => isStorageFullError(error))
+        ? "There is not enough room in this browser's storage."
+        : 'Please reload the page and try again.';
+    if (failures.some(({ change }) => change.type !== 'targetImage')) {
+        alert(`Your last change to the library could not be saved and was undone.\n\n${reason}`);
+    } else {
+        alert(`The target image could not be saved. You can use it now, but it will be gone after a reload.\n\n${reason}`);
+    }
+}
+
+/** Ask the browser not to delete the data when the disk gets full. Only once there is something worth keeping. */
+async function askToPersist() {
+    if (askedToPersist) return;
+    askedToPersist = true;
+    try {
+        if (!await navigator.storage.persisted()) await navigator.storage.persist();
+    } catch { /* Not supported */ }
+}
+
 /**
- * Replace the whole library in one step. If this throws, the old library is still in place.
- * @param {Array} beercaps - Array of beercap objects
+ * Get all beercaps from storage
+ * @returns {Array} Array of beercap objects; changing them does not change the library
+ */
+export function getBeercaps() {
+    return store ? store.getCaps() : [];
+}
+
+/**
+ * Replace the whole library in one step and wait until it is saved. If this rejects, the old library is still in place.
+ * @param {Array|function(Array): Array} beercaps - Beercap objects, or a function that gets the stored ones and
+ *   returns the new ones. With a function, changes from another tab cannot get lost in between.
+ * @returns {Promise<void>}
  * @throws {Error} When the browser refuses; see isStorageFullError
  */
-export function replaceBeercaps(beercaps) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(beercaps));
+export async function replaceBeercaps(beercaps) {
+    await store.changeAndWait({ type: 'replace', caps: beercaps });
+    askToPersist();
 }
 
 /**
@@ -38,19 +120,19 @@ export function isStorageFullError(e) {
 }
 
 /**
- * Save all beercaps to storage, telling the user if there is no room
+ * Wait until the changes made so far are saved. The user has been told if that failed.
+ * @returns {Promise<boolean>} Whether all of them were saved
+ */
+export async function whenSaved() {
+    return store.whenSaved();
+}
+
+/**
+ * Save all beercaps to storage
  * @param {Array} beercaps - Array of beercap objects
  */
 export function saveBeercaps(beercaps) {
-    try {
-        replaceBeercaps(beercaps);
-    } catch (e) {
-        console.error('Error saving to localStorage:', e);
-        // Handle quota exceeded error
-        if (isStorageFullError(e)) {
-            alert('Storage quota exceeded. Try removing some beercaps or using smaller images.');
-        }
-    }
+    store.change({ type: 'replace', caps: beercaps });
 }
 
 /**
@@ -58,9 +140,8 @@ export function saveBeercaps(beercaps) {
  * @param {Object} beercap - Beercap object with id, name, imageData, color, quantity
  */
 export function addBeercap(beercap) {
-    const beercaps = getBeercaps();
-    beercaps.push(beercap);
-    saveBeercaps(beercaps);
+    store.change({ type: 'add', cap: beercap });
+    askToPersist();
 }
 
 /**
@@ -69,12 +150,8 @@ export function addBeercap(beercap) {
  * @param {Object} updates - Properties to update
  */
 export function updateBeercap(id, updates) {
-    const beercaps = getBeercaps();
-    const index = beercaps.findIndex(b => b.id === id);
-    if (index !== -1) {
-        beercaps[index] = { ...beercaps[index], ...updates };
-        saveBeercaps(beercaps);
-    }
+    store.change({ type: 'update', id, updates });
+    askToPersist();
 }
 
 /**
@@ -82,9 +159,7 @@ export function updateBeercap(id, updates) {
  * @param {string} id - Beercap ID to delete
  */
 export function deleteBeercap(id) {
-    const beercaps = getBeercaps();
-    const filtered = beercaps.filter(b => b.id !== id);
-    saveBeercaps(filtered);
+    store.change({ type: 'delete', id });
 }
 
 /**
@@ -99,7 +174,7 @@ export function generateId() {
  * Clear all beercaps from storage
  */
 export function clearAllBeercaps() {
-    localStorage.removeItem(STORAGE_KEY);
+    saveBeercaps([]);
 }
 
 /**
@@ -141,37 +216,20 @@ export function getLayout() {
  * @param {string} imageData - Base64 data URL of the image
  */
 export function saveTargetImage(imageData) {
-    try {
-        localStorage.setItem(TARGET_IMAGE_KEY, imageData);
-    } catch (e) {
-        console.error('Error saving target image:', e);
-        if (e.name === 'QuotaExceededError') {
-            console.warn('Target image too large to save. It will not persist across refreshes.');
-        }
-    }
+    store.change({ type: 'targetImage', image: imageData });
 }
 
 /**
- * Get target image from storage
+ * Get the target image that was stored when the page was opened
  * @returns {string|null} Base64 data URL or null if not set
  */
 export function getTargetImage() {
-    try {
-        return localStorage.getItem(TARGET_IMAGE_KEY);
-    } catch (e) {
-        console.error('Error reading target image:', e);
-        return null;
-    }
+    return store ? store.targetImage : null;
 }
 
 /**
  * Clear target image from storage
  */
 export function clearTargetImage() {
-    try {
-        localStorage.removeItem(TARGET_IMAGE_KEY);
-    } catch (e) {
-        console.error('Error clearing target image:', e);
-    }
+    store.change({ type: 'targetImage', image: null });
 }
-
