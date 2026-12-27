@@ -29,6 +29,7 @@
 - **Responsive** — The solver runs in a background worker, so the page stays usable
 - **Target Size** — Use all your caps, or set a smaller size as a number of caps, in cm or in inches; the best matching caps are picked from your whole library
 - **Visual Preview** — See your mosaic before you build it (circular caps, hexagonal or square layout)
+- **Rotated Caps** — Optionally turns each cap so that its artwork continues the lines of your image
 - **Reference Grid** — Coded grid (A, B, C...) with legend for easy assembly
 - **Export Options** — Download as PNG or CSV for reference
 - **Offline Ready** — Everything runs in your browser, no server needed
@@ -102,6 +103,9 @@ The app uses an **exact assignment solver** to find the globally optimal assignm
 
 ### 4. Build Your Art
 Use the reference grid with letter codes (A, B, C...) to know exactly which beercap goes where. Export as PNG for visual reference or CSV for a spreadsheet view.
+
+### Rotated Caps
+With **Rotate caps to fit the picture** switched on, each cap is turned (in steps of 15°) to the angle at which its artwork best continues the image. This happens after the caps are placed, so it doesn't change which cap goes where. Caps stay upright where turning them makes no real difference. The preview and the PNG show the turned caps.
 
 ## The Algorithm
 
@@ -219,6 +223,8 @@ image2beercaps/
 │   ├── targetSize.js   # Target size: caps, cm or inches to grid
 │   ├── targetSizeControl.js # Size settings in the page
 │   ├── imageSampling.js # Target color under each cap
+│   ├── orientation.js  # Best angle of a cap in a cell
+│   ├── capRotation.js  # Rotates the caps of a mosaic, and its setting
 │   ├── typeSolver.js   # Exact assignment solver (one column per cap type)
 │   ├── solverClient.js # Runs solver jobs in the worker, or directly as fallback
 │   ├── solverWorker.js # Background worker

@@ -42,7 +42,7 @@ test('maps the assignment to grid cells and statistics', async () => {
     assert.deepEqual(ids(grid), [['b', 'w'], ['w', 'b']]);
     assert.deepEqual(grid[0][1], {
         beercapId: 'w', beercapName: 'Cap w', beercapColor: caps[0].color, beercapImage: 'data:w',
-        targetColor: WHITE, row: 0, col: 1
+        targetColor: WHITE, row: 0, col: 1, angle: 0
     });
     assert.equal(usageStats.totalUsed, 4);
     assert.equal(usageStats.totalRemaining, 3);

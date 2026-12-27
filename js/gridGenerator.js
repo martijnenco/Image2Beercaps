@@ -4,6 +4,7 @@ import { findBestMatch, colorDistance } from './colorUtils.js';
 import { chooseGrid } from './geometry.js';
 import { sampleCellColors } from './imageSampling.js';
 import { runSolverJob } from './solverClient.js';
+import { findCapAngles } from './capRotation.js';
 
 /**
  * Calculate the grid that best matches the image's aspect ratio without exceeding the total caps
@@ -65,7 +66,8 @@ export function generateMosaic(targetImage, beercaps, gridDimensions) {
                     beercapImage: bestMatch.imageData,
                     targetColor: targetColor,
                     row: row,
-                    col: col
+                    col: col,
+                    angle: 0
                 });
             } else {
                 // No beercaps available - shouldn't happen if grid sized correctly
@@ -76,7 +78,8 @@ export function generateMosaic(targetImage, beercaps, gridDimensions) {
                     beercapImage: null,
                     targetColor: targetColor,
                     row: row,
-                    col: col
+                    col: col,
+                    angle: 0
                 });
             }
         }
@@ -129,9 +132,11 @@ export function buildColorCosts(cells, beercaps) {
  * @param {Object} [options]
  * @param {Function} [options.buildCosts] - (cells, beercaps) => cost table (or a promise for one),
  *     laid out like buildColorCosts; any finite numbers, lower = better
+ * @param {boolean} [options.rotateCaps] - Turn each cap to the angle that best continues the image.
+ *     Grid cells hold it as angle: degrees, clockwise on screen, 0 = cap image as stored
  * @returns {Promise<Object>} Mosaic result {grid, usageStats}
  */
-export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null, { buildCosts = buildColorCosts } = {}) {
+export async function generateMosaicOptimized(targetImage, beercaps, gridDimensions, progressCallback = null, { buildCosts = buildColorCosts, rotateCaps = false } = {}) {
     // Helper to yield control to the browser for UI updates
     const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
     const canvas = document.createElement('canvas');
@@ -184,9 +189,18 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
         }
     });
     
+    let angles = null;
+    if (rotateCaps) {
+        if (progressCallback) {
+            progressCallback('Rotating caps...', 80);
+            await yieldToUI();
+        }
+        angles = await findCapAngles(imageData, gridDimensions, beercaps, assignments);
+    }
+    
     // Step 4: Build the grid from assignments
     if (progressCallback) {
-        progressCallback('Building mosaic grid...', 80);
+        progressCallback('Building mosaic grid...', 90);
         await yieldToUI();
     }
     
@@ -211,7 +225,8 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
                     beercapImage: cap.imageData,
                     targetColor: cellColors[cellIndex].color,
                     row: row,
-                    col: col
+                    col: col,
+                    angle: angles ? angles[cellIndex] : 0
                 });
             } else {
                 // Fallback for unassigned cells
@@ -222,7 +237,8 @@ export async function generateMosaicOptimized(targetImage, beercaps, gridDimensi
                     beercapImage: null,
                     targetColor: cellColors[cellIndex].color,
                     row: row,
-                    col: col
+                    col: col,
+                    angle: 0
                 });
             }
         }

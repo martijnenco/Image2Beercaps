@@ -8,6 +8,8 @@ import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
 import { setupTargetSize } from './targetSizeControl.js';
 import { initMatchingMode, getMatching } from './matchingMode.js';
 import { startCamera, stopCamera, scanImage, drawScanPreview } from './scanner.js';
+import { centreSquare } from './orientation.js';
+import { setupRotationSetting, isRotationEnabled } from './capRotation.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
 import { setupLibraryTransfer } from './libraryTransferUi.js';
@@ -58,6 +60,7 @@ async function init() {
   loadSavedLayout();
   targetSize = setupTargetSize({ getPlan: getMosaicPlan, onChange: updateGridInfo });
   initMatchingMode();
+  setupRotationSetting();
   loadSavedTargetImage();
   setupEventListeners();
   updateTotalCaps();
@@ -492,7 +495,8 @@ async function handleGenerateMosaic() {
 
       // Use optimized algorithm for global matching
       const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress, {
-        buildCosts: matching.buildCosts
+        buildCosts: matching.buildCosts,
+        rotateCaps: isRotationEnabled()
       });
       currentMosaic = result;
       beercapCodes = createBeercapCodes(beercaps);
@@ -600,7 +604,11 @@ function drawGridWithImages(ctx, grid, cellSize, imageCache, layout) {
       ctx.clip();
 
       if (cell.beercapImage && imageCache.has(cell.beercapImage)) {
-        ctx.drawImage(imageCache.get(cell.beercapImage), x, y, cellSize, cellSize);
+        const img = imageCache.get(cell.beercapImage);
+        const crop = centreSquare(img.naturalWidth, img.naturalHeight);
+        ctx.translate(x + cellSize / 2, y + cellSize / 2);
+        ctx.rotate((cell.angle || 0) * Math.PI / 180);
+        ctx.drawImage(img, crop.x, crop.y, crop.size, crop.size, -cellSize / 2, -cellSize / 2, cellSize, cellSize);
       } else {
         ctx.fillStyle = rgbToHex(cell.beercapColor);
         ctx.fillRect(x, y, cellSize, cellSize);

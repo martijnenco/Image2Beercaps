@@ -3,9 +3,16 @@
 // Payload and result must be structured-cloneable; onProgress takes a fraction (0 to 1).
 
 import { solveByType } from './typeSolver.js';
+import { capFeatures, cellFeatures, angleTable, assignedAngles } from './orientation.js';
 
 export const SOLVER_JOBS = {
-    solveByType: (payload, onProgress) => solveByType({ ...payload, onProgress })
+    solveByType: (payload, onProgress) => solveByType({ ...payload, onProgress }),
+    // Best angle of the cap in each cell
+    assignedAngles: ({ target, gridDimensions, capImages, assignments, steps }) =>
+        assignedAngles(cellFeatures(target, gridDimensions, steps), capFeatures(capImages, steps), assignments),
+    // Best angle and structural error of every cap type in every cell
+    angleTable: ({ target, gridDimensions, capImages, steps }, onProgress) =>
+        angleTable(cellFeatures(target, gridDimensions, steps), capFeatures(capImages, steps), onProgress)
 };
 
 /**
