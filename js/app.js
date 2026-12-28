@@ -14,6 +14,7 @@ import { setupRotationSetting, isRotationEnabled } from './capRotation.js';
 import { chosenCapId, createMatchRow, findInLibrary } from './scanMatching.js';
 import { markTurnedCaps, addLegendPictures } from './angleMarks.js';
 import { mosaicToCSV } from './csvExport.js';
+import { setupPrintPlan } from './printPlan.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
 import { setupLibraryTransfer } from './libraryTransferUi.js';
@@ -26,6 +27,7 @@ let beercapCodes = null;
 let currentLayout = 'hex'; // 'square' or 'hex'
 let targetSize = null; // Size settings block
 let focusArea = null; // Important area on the target image
+let printPlan = null; // Print settings of the finished mosaic
 
 // DOM Elements
 const beercapList = document.getElementById('beercap-list');
@@ -67,6 +69,7 @@ async function init() {
   initMatchingMode();
   focusArea = setupFocusArea();
   setupRotationSetting();
+  printPlan = setupPrintPlan();
   loadSavedTargetImage();
   setupEventListeners();
   updateTotalCaps();
@@ -513,6 +516,9 @@ async function handleGenerateMosaic() {
       renderReferenceGrid(result.grid, beercapCodes, dimensions);
       renderLegend(beercaps, beercapCodes);
       renderStats(result.usageStats, plan, matching.resultNote);
+      printPlan.setMosaic({
+        grid: result.grid, codes: beercapCodes, layout: dimensions.layout, capDiameterMm: plan.capDiameterMm
+      });
 
       // Show output section and switch to visual tab
       document.getElementById('output-section').classList.remove('hidden');

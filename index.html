@@ -436,7 +436,36 @@
             <button id="download-csv-btn" class="btn btn-secondary btn-sm" disabled>
               📊 Export CSV
             </button>
+            <button id="print-plan-btn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="print-plan">
+              🖨️ Print Template
+            </button>
           </div>
+        </div>
+
+        <!-- Print settings -->
+        <div id="print-plan" class="print-plan hidden">
+          <div class="print-choices">
+            <div class="toggle-group">
+              <input type="radio" id="print-format-life" name="print-format" value="life">
+              <label for="print-format-life" class="toggle-option">Life size</label>
+              <input type="radio" id="print-format-compact" name="print-format" value="compact">
+              <label for="print-format-compact" class="toggle-option">Compact plan</label>
+            </div>
+            <label>Pictures
+              <select id="print-pictures" class="qty-input">
+                <option value="faint">Faint (saves ink)</option>
+                <option value="full">Full color</option>
+                <option value="outline">Outlines only</option>
+              </select></label>
+            <label>Paper
+              <select id="print-paper" class="qty-input">
+                <option value="a4">A4</option>
+                <option value="letter">US Letter</option>
+              </select></label>
+            <button id="print-btn" class="btn btn-primary btn-sm">Print…</button>
+          </div>
+          <p id="print-description"></p>
+          <p id="print-page-count" class="print-page-count" role="status"></p>
         </div>
 
         <div class="tab-content">

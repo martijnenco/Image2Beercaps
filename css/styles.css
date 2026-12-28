@@ -1257,6 +1257,31 @@ h4 {
   gap: 0.5rem;
 }
 
+/* Print settings */
+.print-plan {
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.print-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.print-choices select {
+  width: auto;
+}
+
+.print-page-count {
+  color: var(--text-primary);
+  white-space: pre-line;
+}
+
 /* Tab Panels */
 .tab-content {
   padding: 1.5rem;
@@ -1527,6 +1552,65 @@ h4 {
   .legend-color {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+}
+
+/* Printing the template: only its pages. The page size is set in printPlan.js. */
+#print-pages {
+  display: none;
+}
+
+@media print {
+  .print-plan {
+    display: none;
+  }
+
+  .printing-template,
+  .printing-template body {
+    min-height: 0;
+    background: #fff;
+  }
+
+  .printing-template body > :not(#print-pages) {
+    display: none !important;
+  }
+
+  .printing-template #print-pages {
+    display: block;
+    font-family: Arial, Helvetica, sans-serif;
+    color: #000;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .print-page {
+    break-inside: avoid;
+    overflow: hidden;
+  }
+
+  .print-page:not(:last-child) {
+    break-after: page;
+  }
+
+  .print-page svg {
+    display: block;
+  }
+
+  .print-cap-name {
+    display: flex;
+    align-items: center;
+    height: 100px;
+    font-size: 28px;
+    line-height: 32px;
+  }
+
+  .print-cap-name span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
   }
 }
 

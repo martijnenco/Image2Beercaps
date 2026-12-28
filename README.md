@@ -118,6 +118,16 @@ To build it:
 
 Angles are in degrees clockwise: 90 = the top points right, 180 = down, 270 = left. You don't need to be exact; being off by one 15° step does no harm.
 
+### Printed Template
+**Print Template**, next to the downloads, prints the finished mosaic from your browser (or saves it as a PDF):
+
+- **Life size**: every cap at its real size, on A4 or US Letter pages that you tape together. Put the caps straight on it. Print at 100% ("actual size"), not "fit to page"; the ruler on each page must be exactly 10 cm long. Set the cap diameter before generating the mosaic if yours isn't 32 mm.
+- **Compact plan**: the same plan on a few pages, to look at while you place the caps.
+
+Both show the code of each cap, an arrow where its top goes, and the row and column numbers of the reference grid. A list of the caps you need comes with it, and an overview if there are several pages.
+
+To join pages, cut each one along its dashed lines (left and top), lay it on the solid lines of its neighbors so that the short marks meet, and tape it. The lines are straight, so some caps are split over two pages, but never through the code.
+
 ### CSV File
 The file has these parts, separated by an empty line:
 

@@ -84,8 +84,8 @@ export function fromMm(mm, unit) {
  * @param {number} source.imageHeight - Image height in pixels
  * @param {string} source.layout - 'square' or 'hex'
  * @returns {Object|null} null without an image or caps, {error} if the settings can't be used, else
- *     {dimensions: {width, height, totalCells, layout}, widthMm, heightMm, unit, totalCaps, spareCaps,
- *     shortfall}. shortfall is null, or {mode, needed} if the wanted size needs more caps than
+ *     {dimensions: {width, height, totalCells, layout}, capDiameterMm, widthMm, heightMm, unit, totalCaps,
+ *     spareCaps, shortfall}. shortfall is null, or {mode, needed} if the wanted size needs more caps than
  *     available (needed is Infinity if too many to count)
  */
 export function planMosaic(settings, { totalCaps, imageWidth, imageHeight, layout }) {
@@ -135,6 +135,7 @@ export function planMosaic(settings, { totalCaps, imageWidth, imageHeight, layou
     const size = mosaicSize(dimensions.width, dimensions.height, layout);
     return {
         dimensions,
+        capDiameterMm,
         widthMm: size.width * capDiameterMm,
         heightMm: size.height * capDiameterMm,
         unit,
