@@ -102,8 +102,8 @@ export function withPictureSettings(buildPicture, distance, focus) {
  * The currently selected matching
  * @param {boolean} rotateCaps - Whether caps are rotated
  * @param {Object|null} [focus] - Important area {box, imageWidth, imageHeight}, see focusImportance
- * @returns {{mode: string, options: Object, resultNote: string}} Mode, options for
- *     generateMosaicOptimized, and a line for the statistics
+ * @returns {{mode: string, distance: string, options: Object, resultNote: string}} Mode, viewing
+ *     distance, options for generateMosaicOptimized, and a line for the statistics
  */
 export function getMatching(rotateCaps, focus = null) {
     const mode = normalizeMatchingMode(document.querySelector('input[name="matching"]:checked')?.value);
@@ -111,6 +111,7 @@ export function getMatching(rotateCaps, focus = null) {
     const distance = normalizeViewingDistance(document.querySelector('input[name="distance"]:checked')?.value);
     return {
         mode,
+        distance,
         options: {
             buildCosts,
             buildPicture: buildPicture && withPictureSettings(buildPicture, distance, focus),

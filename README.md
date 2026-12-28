@@ -26,6 +26,7 @@
 - **📷 Beercap Scanner** — Photograph multiple caps at once; auto-detect, cluster, and count duplicates
 - **Two Ways to Match** — "Readable picture" gets light and dark right first so the image is easy to recognize; "Closest colors" gives every spot the closest cap color
 - **Viewing Distance** — Calm areas and sharp outlines for close up, or mixed caps that blend together from a few meters away
+- **Compare Images** — Pick several images at once; the app makes a quick mosaic of each with your caps and sorts them by how recognizable they are
 - **Important Area** — Mark the part of the image that matters most; it gets the best fitting caps first
 - **Global Optimization** — An exact solver finds the best cap placement across the entire mosaic
 - **Responsive** — The solver runs in a background worker, so the page stays usable
@@ -100,6 +101,8 @@ The scanner uses:
 
 ### 2. Upload Target Image
 Choose the image you want to recreate as a beercap mosaic. The app calculates the optimal grid size based on your total available caps and the image's aspect ratio. To build something smaller, set a maximum number of caps, or a maximum width or height in cm or inches. Sizes assume 32 mm caps; change the cap diameter if yours differ.
+
+**Can't decide?** Choose or drop several images together. The app makes a quick mosaic of each with your caps and current settings, and lists them with the most recognizable first; click one to use it. The order estimates how much of the image's own shapes and outlines can still be seen in the mosaic from a distance. It says nothing about how nice a picture is, small differences mean nothing, and thin line drawings are often rated too low, so compare the previews too. The images stay on your computer, and only the one you pick is saved.
 
 ### 3. Generate Mosaic
 The app uses an **exact assignment solver** to find the globally optimal assignment of beercaps to grid positions: no other placement of your caps on that grid has a lower total color error.

@@ -728,6 +728,113 @@ h4 {
   display: none !important;
 }
 
+/* Several images sorted by how well they work */
+.image-ranking {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.ranking-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ranking-header p {
+  flex: 1;
+}
+
+.ranking-outdated {
+  margin-top: 0.5rem;
+  color: var(--warning);
+}
+
+.ranking-list {
+  list-style: none;
+  max-height: 480px;
+  overflow-y: auto;
+  margin-top: 0.75rem;
+}
+
+.ranking-image {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  font: inherit;
+  color: var(--text-primary);
+  text-align: left;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.ranking-image:disabled {
+  cursor: default;
+}
+
+.ranking-image:hover:not(:disabled),
+.chosen .ranking-image {
+  border-color: var(--accent-primary);
+}
+
+.ranking-pictures {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.5rem;
+}
+
+.ranking-pictures canvas {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+}
+
+.ranking-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.ranking-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ranking-level {
+  color: var(--text-secondary);
+}
+
+.ranking-level.good {
+  color: var(--success);
+}
+
+.ranking-level.fair {
+  color: var(--warning);
+}
+
+@media (max-width: 600px) {
+  .ranking-image {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .ranking-text {
+    max-width: 100%;
+  }
+
+  .ranking-pictures canvas {
+    width: 80px;
+    height: 80px;
+  }
+}
+
 /* Grid Info */
 .grid-info {
   padding: 1rem;

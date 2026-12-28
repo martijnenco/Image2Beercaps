@@ -7,6 +7,7 @@ import { cellCentre, mosaicSize } from './geometry.js';
 import { planMosaic, formatSize, describeShortfall } from './targetSize.js';
 import { setupTargetSize } from './targetSizeControl.js';
 import { setupFocusArea } from './focusArea.js';
+import { setupImageRanking } from './imageRanking.js';
 import { initMatchingMode, getMatching } from './matchingMode.js';
 import { startCamera, stopCamera, scanImage, drawScanPreview } from './scanner.js';
 import { centreSquare } from './orientation.js';
@@ -28,6 +29,8 @@ let currentLayout = 'hex'; // 'square' or 'hex'
 let targetSize = null; // Size settings block
 let focusArea = null; // Important area on the target image
 let printPlan = null; // Print settings of the finished mosaic
+let imageRanking = null; // Several images sorted by how well they work
+let targetImageUploads = 0;
 
 // DOM Elements
 const beercapList = document.getElementById('beercap-list');
@@ -70,6 +73,10 @@ async function init() {
   focusArea = setupFocusArea();
   setupRotationSetting();
   printPlan = setupPrintPlan();
+  imageRanking = setupImageRanking({
+    getSetup: getRankingSetup,
+    chooseImage: file => handleTargetImageUpload({ target: { files: [file] } })
+  });
   loadSavedTargetImage();
   setupEventListeners();
   updateTotalCaps();
@@ -392,15 +399,24 @@ async function handleBeercapSubmit(e) {
 
 // Target Image Functions
 function handleTargetImageUpload(e) {
+  if (e.target.files.length > 1) {
+    imageRanking.start(e.target.files);
+    e.target.value = ''; // so that the same files can be picked again
+    return;
+  }
   const file = e.target.files[0];
   if (!file) return;
+
+  const upload = ++targetImageUploads;
 
   const reader = new FileReader();
   reader.onload = (event) => {
     const imageDataUrl = event.target.result;
     const img = new Image();
     img.onload = () => {
+      if (upload !== targetImageUploads) return; // another image was chosen in the meantime
       targetImage = img;
+      imageRanking.markChosen(file);
       targetImagePreview.src = imageDataUrl;
       targetImagePreview.classList.remove('hidden');
       targetImagePlaceholder.classList.add('hidden');
@@ -429,7 +445,21 @@ function getMosaicPlan() {
   });
 }
 
+// What the mosaics of the image ranking depend on
+function getRankingSetup() {
+  const { mode, distance, options } = getMatching(false);
+  return {
+    beercaps: getBeercaps(),
+    sizeSettings: targetSize.getSettings(),
+    layout: getLayoutType(),
+    mode,
+    distance,
+    options
+  };
+}
+
 function updateGridInfo() {
+  imageRanking?.checkSetup();
   const plan = getMosaicPlan();
   targetSize.showPlan(plan);
   gridInfo.classList.toggle('grid-info-warning', Boolean(plan?.error || plan?.shortfall));

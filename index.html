@@ -265,17 +265,20 @@
                   <p>Upload the image you want to recreate as a beercap mosaic.</p>
                   <p>The app calculates the optimal grid size based on your available caps and the image's aspect ratio.
                   </p>
+                  <p><strong>Several images:</strong> Choose or drop them together to see a quick mosaic of each, the
+                    most recognizable first.</p>
                   <p class="popover-tip">💡 ~500 caps creates recognizable images. High contrast images work best!</p>
                 </div>
               </div>
             </div>
             <div class="panel-content">
               <div id="target-upload-area" class="upload-area">
-                <input type="file" id="target-image-input" accept="image/*">
+                <input type="file" id="target-image-input" accept="image/*" multiple>
                 <div id="target-image-placeholder" class="upload-placeholder">
                   <div class="upload-icon">🖼️</div>
                   <p class="upload-text">Click or drag image here</p>
                   <p class="upload-hint">Supports JPG, PNG, GIF, WebP</p>
+                  <p class="upload-hint">Can't decide? Choose several images to compare them.</p>
                 </div>
                 <img id="target-image-preview" class="target-preview hidden" alt="Target image preview">
                 <div class="readable-only">
@@ -289,6 +292,19 @@
                 <button id="focus-area-btn" class="btn btn-secondary btn-sm" disabled>Mark important area</button>
                 <p id="focus-area-hint" class="matching-description" aria-live="polite"></p>
               </div>
+
+              <section id="image-ranking" class="image-ranking hidden" aria-label="Compared images">
+                <div class="ranking-header">
+                  <p id="image-ranking-status" aria-live="polite"></p>
+                  <button id="image-ranking-again" class="btn btn-secondary btn-sm">Sort again</button>
+                  <button id="image-ranking-close" class="btn btn-secondary btn-sm">Close</button>
+                </div>
+                <p id="image-ranking-outdated" class="ranking-outdated hidden">Your caps or settings have changed, so
+                  this order is outdated.</p>
+                <p class="matching-description">Sorted by how recognizable the mosaic is from a distance, not by how
+                  nice the picture is. This is an estimate: thin line drawings often turn out better than rated.</p>
+                <ol id="image-ranking-list" class="ranking-list"></ol>
+              </section>
 
               <div id="grid-info" class="grid-info">
                 Upload an image and add beercaps to see grid dimensions
