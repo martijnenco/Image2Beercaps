@@ -594,89 +594,75 @@
     </div>
 
     <!-- Scan Beercaps Modal -->
-    <div id="scan-modal" class="modal scan-modal">
+    <div id="scan-modal" class="modal scan-modal" role="dialog" aria-modal="true" aria-labelledby="scan-title">
       <div class="modal-content scan-modal-content">
         <div class="modal-header">
-          <h3 class="modal-title">Scan Beercaps</h3>
-          <button id="scan-modal-close" class="modal-close">&times;</button>
+          <button id="scan-back" class="btn btn-secondary btn-sm hidden">← Back</button>
+          <h3 id="scan-title" class="modal-title">Scan Beercaps</h3>
+          <button id="scan-modal-close" class="modal-close" aria-label="Close">&times;</button>
         </div>
 
-        <div class="scan-body">
-          <!-- Input selection -->
-          <div class="scan-input-toggle">
-            <button id="scan-photo-btn" class="scan-toggle-btn active">
-              <span>📷</span> Upload Photo
-            </button>
-            <button id="scan-camera-btn" class="scan-toggle-btn">
-              <span>🎥</span> Use Camera
-            </button>
-          </div>
-
-          <!-- Photo upload area -->
-          <div id="scan-photo-area" class="scan-area">
-            <input type="file" id="scan-photo-input" accept="image/*" hidden>
-            <label for="scan-photo-input" class="scan-upload-label">
-              <div class="scan-upload-icon">🖼️</div>
-              <p>Click to upload a photo of your beercaps</p>
-              <p class="scan-hint">Spread caps on a contrasting background for best results</p>
-            </label>
-          </div>
-
-          <!-- Camera area -->
-          <div id="scan-camera-area" class="scan-area hidden">
-            <video id="scan-video" autoplay playsinline></video>
-            <button id="scan-capture-btn" class="btn btn-primary">📸 Capture</button>
-          </div>
-
-          <!-- Preview with detections -->
-          <div id="scan-preview-area" class="scan-area hidden">
-            <canvas id="scan-canvas"></canvas>
-            <div class="scan-detection-info">
-              <span id="scan-circle-count">0</span> caps detected
+        <div id="scan-body" class="scan-body">
+          <div id="scan-overview">
+            <!-- Photo upload area -->
+            <input type="file" id="scan-photo-input" accept="image/*" multiple hidden>
+            <div id="scan-photo-area" class="scan-area">
+              <button id="scan-choose-btn" class="scan-upload-label">
+                <span class="scan-upload-icon">🖼️</span>
+                <span>Choose photos of your beercaps, or drop them here</span>
+                <span class="scan-hint">You can add several photos at once. Spread the caps on a contrasting background for best
+                  results.</span>
+              </button>
+              <button class="btn btn-secondary scan-camera-btn">🎥 Use camera</button>
             </div>
-            <label class="scan-size" for="scan-size-slider">
-              <span>Cap size</span>
-              <input type="range" id="scan-size-slider" min="0" max="100" value="50">
-            </label>
-            <p class="scan-hint">Caps missed or circles off? Set the size until the ring matches a cap.</p>
-          </div>
 
-          <!-- Detection progress -->
-          <div id="scan-progress" class="scan-progress hidden">
-            <div class="progress-bar">
-              <div id="scan-progress-fill" class="progress-fill"></div>
+            <!-- Camera area -->
+            <div id="scan-camera-area" class="scan-area hidden">
+              <video id="scan-video" autoplay playsinline></video>
+              <div class="scan-camera-actions">
+                <button id="scan-capture-btn" class="btn btn-primary">📸 Take photo</button>
+                <button id="scan-camera-done" class="btn btn-secondary">Close camera</button>
+              </div>
             </div>
-            <div id="scan-progress-text" class="progress-text">Analyzing...</div>
-          </div>
 
-          <!-- Clustered results -->
-          <div id="scan-results" class="scan-results hidden">
-            <div id="scan-unsure-section" class="scan-section hidden">
-              <h4 class="scan-section-title unsure">❓ Not Sure (<span id="scan-unsure-count">0</span>)</h4>
-              <p class="scan-hint">Is it the same cap as in your library? If you don't choose, it becomes a new cap.</p>
-              <div id="scan-unsure-clusters" class="scan-matches"></div>
+            <!-- Progress -->
+            <div id="scan-progress" class="scan-progress hidden">
+              <div class="progress-bar">
+                <div id="scan-progress-fill" class="progress-fill"></div>
+              </div>
+              <div class="scan-progress-line">
+                <span id="scan-progress-text" role="status"></span>
+                <button id="scan-stop-btn" class="btn btn-secondary btn-sm">Stop</button>
+              </div>
             </div>
-            <div id="scan-new-section" class="scan-section hidden">
-              <h4 class="scan-section-title new">🆕 New Caps (<span id="scan-new-count">0</span>)</h4>
-              <div id="scan-new-clusters" class="scan-clusters"></div>
-            </div>
-            <div id="scan-existing-section" class="scan-section hidden">
-              <h4 class="scan-section-title existing">📦 Matches Existing (<span id="scan-existing-count">0</span>)</h4>
-              <div id="scan-existing-clusters" class="scan-matches"></div>
-            </div>
-            <div id="scan-empty-message" class="scan-hint hidden">No beercaps detected. Set the cap size above, or try a photo with
-              better lighting and contrast.</div>
+
+            <!-- Photos, questions and groups; filled by js/scanWindow.js -->
+            <section id="scan-photos-section" class="scan-section hidden">
+              <div class="scan-section-head scan-photos-head">
+                <h4 id="scan-photos-title"></h4>
+                <button id="scan-all-photos-btn" class="btn btn-secondary btn-sm hidden">Show all</button>
+                <button id="scan-more-btn" class="btn btn-secondary btn-sm">+ Add photos</button>
+                <button class="btn btn-secondary btn-sm scan-camera-btn">🎥 Camera</button>
+              </div>
+              <div id="scan-photos" class="scan-photos"></div>
+              <p id="scan-photos-hint" class="scan-hint"></p>
+              <div id="scan-notices"></div>
+            </section>
+            <section id="scan-questions" class="scan-section hidden"></section>
+            <div id="scan-results"></div>
           </div>
+          <div id="scan-detail" class="hidden"></div>
         </div>
 
-        <div class="modal-footer">
-          <button id="scan-reset-btn" class="btn btn-secondary">Reset</button>
-          <button id="scan-add-btn" class="btn btn-primary" disabled>Add All to Library</button>
+        <div id="scan-selection" class="scan-selection hidden"></div>
+        <div class="modal-footer scan-footer">
+          <button id="scan-undo-btn" class="btn btn-secondary" disabled>↩ Undo</button>
+          <button id="scan-reset-btn" class="btn btn-secondary">Start over</button>
+          <span id="scan-status" class="scan-status" role="status"></span>
+          <button id="scan-add-btn" class="btn btn-primary" disabled>Add to library</button>
         </div>
       </div>
     </div>
-
-
 
     <!-- Footer -->
     <footer class="app-footer">

@@ -1,20 +1,19 @@
-// Beercap Scanner - Camera/Photo detection and clustering using OpenCV.js
+// Beercap Scanner - camera, and finding and cutting out the caps in a photo using OpenCV.js
 
 import { capImageSize } from './colorUtils.js';
 
 import { detectCaps } from './capDetector.js';
 import { fitWithin, scaleCircles } from './capGeometry.js';
-import { describeCap } from './capMatcher.js';
-import { createBreather, groupCaps, mostTypical } from './capGrouping.js';
 import { straightenTransform } from './tableCamera.js';
 
 /** Side of the square cap images cut from a scan, in px */
 export const CAP_CROP_SIZE = 64;
 
-// iOS Safari refuses canvases over 16.7 megapixels; larger photos are scaled down to fit
-const MAX_SOURCE_PIXELS = 16e6;
 // Long side of the copy on which caps are detected
 const DETECTION_SIDE = 1600;
+
+let worker = null;
+let workerFailed = false;
 
 let opencvReady = false;
 let opencvLoadPromise = null;
@@ -72,13 +71,6 @@ export async function loadOpenCV() {
 }
 
 /**
- * Check if OpenCV is ready
- */
-export function isOpenCVReady() {
-    return opencvReady && typeof cv !== 'undefined' && cv.Mat;
-}
-
-/**
  * Start camera stream
  */
 export async function startCamera(videoElement) {
@@ -126,7 +118,7 @@ export function captureFrame(videoElement) {
  * Draw an image, canvas or video frame on a new canvas within the given limits.
  * Photos come out upright: browsers apply the EXIF orientation when drawing an image element.
  */
-function drawScaled(source, width, height, limits) {
+export function drawScaled(source, width, height, limits) {
     const size = fitWithin(width, height, limits);
     const canvas = document.createElement('canvas');
     canvas.width = size.width;
@@ -137,23 +129,54 @@ function drawScaled(source, width, height, limits) {
     return canvas;
 }
 
+/** Detect caps in a worker, so that the page stays usable. Rejects with workerFailed set if there can be no worker. */
+function detectInWorker(pixels, radius) {
+    return new Promise((resolve, reject) => {
+        worker ??= new Worker('/js/detectWorker.js');
+        worker.onmessage = ({ data: { caps, error } }) => error ? reject(new Error(error)) : resolve(caps);
+        worker.onerror = (event) => {
+            event.preventDefault();
+            workerFailed = true;
+            stopDetector();
+            reject(new Error(event.message || 'The worker did not start'));
+        };
+        worker.postMessage({ pixels, radius });
+    });
+}
+
+/** Free the memory used for detecting. A detection that is still running never finishes. */
+export function stopDetector() {
+    worker?.terminate();
+    worker = null;
+}
+
 /**
- * Detect caps of any size on a downscaled copy of the photo
+ * Detect caps of any size on a downscaled copy of the photo. Only one detection may run at a time.
  * @param {HTMLCanvasElement} sourceCanvas
  * @param {number|null} [capRadius] - Cap radius in source px; estimated from the photo when omitted
  * @returns {Promise<Array<{x: number, y: number, radius: number, confidence: number, outline: Object, face: Object}>>}
  *   In source px. outline and face are ellipses: around the cap, and around the part to cut out (see detectCaps)
  */
 export async function detectCircles(sourceCanvas, capRadius = null) {
-    if (!isOpenCVReady()) {
-        throw new Error('OpenCV.js is not loaded. Make sure /js/vendor/opencv.js exists.');
-    }
     const { width, height } = sourceCanvas;
     const small = drawScaled(sourceCanvas, width, height, { maxSide: DETECTION_SIDE });
     const scale = small.width / width;
     const pixels = small.getContext('2d').getImageData(0, 0, small.width, small.height);
+    const radius = capRadius && capRadius * scale;
 
-    const found = await detectCaps(cv, pixels, { radius: capRadius && capRadius * scale });
+    let found = null;
+    if (!workerFailed) {
+        try {
+            found = await detectInWorker(pixels, radius);
+        } catch (error) {
+            if (!workerFailed) throw error;
+            console.warn('Detecting caps without a worker:', error);
+        }
+    }
+    if (!found) {
+        await loadOpenCV();
+        found = await detectCaps(cv, pixels, { radius });
+    }
     return scaleCircles(found, 1 / scale)
         .map(({ x, y, radius, support, outline, face }) => ({ x, y, radius, confidence: support, outline, face }));
 }
@@ -182,13 +205,8 @@ export function extractCapImage(sourceCanvas, circle, size = CAP_CROP_SIZE) {
     return canvas;
 }
 
-/** Image to keep in the library, not larger than in the photo */
-function storedCapImage(sourceCanvas, circle) {
-    return extractCapImage(sourceCanvas, circle, cropSize(circle)).toDataURL('image/jpeg', 0.85);
-}
-
 /** Side of a cap's image that keeps the detail of the photo */
-function cropSize({ radius, face }) {
+export function cropSize({ radius, face }) {
     return capImageSize(2 * (face ? face.rx : radius));
 }
 
@@ -335,162 +353,3 @@ export function computeAverageColor(canvas) {
         b: Math.round(totalB / totalWeight)
     };
 }
-
-/**
- * Group caps with the same artwork
- * @param {Array<{image: HTMLCanvasElement}>} caps - Clearest first
- * @returns {Promise<Array<{representative: Object, members: Array, color: Object, descriptions: Array}>>}
- *   descriptions: results of describeCap for the members, in the same order
- */
-export async function clusterCaps(caps) {
-    const breathe = createBreather();
-    const described = [];
-    for (const cap of caps) {
-        await breathe();
-        const { width, height } = cap.image;
-        described.push(describeCap(cap.image.getContext('2d').getImageData(0, 0, width, height)));
-    }
-
-    const groups = await groupCaps(described);
-    return groups.map(group => {
-        const best = mostTypical(described, group);
-        const order = [best, ...group.filter(i => i !== best)];
-        return {
-            representative: caps[best],
-            members: order.map(i => caps[i]),
-            color: computeAverageColor(caps[best].image),
-            descriptions: order.map(i => described[i])
-        };
-    });
-}
-
-/**
- * Full scan pipeline: detect circles, extract caps, cluster
- * @param {HTMLCanvasElement|HTMLImageElement|HTMLVideoElement} imageSource - Photo of any size
- * @param {Object} [options]
- * @param {number|null} [options.capRadius] - Cap radius in px of the source canvas; estimated when omitted
- * @returns {Promise<Object>} { sourceCanvas, circles, caps, clusters }; circles are in sourceCanvas px
- */
-export async function scanImage(imageSource, options = {}, progressCallback = null) {
-    const { capRadius = null } = options;
-    
-    if (progressCallback) progressCallback('Loading OpenCV...', 5);
-    await loadOpenCV();
-    
-    // Get canvas from source
-    let canvas;
-    if (imageSource instanceof HTMLImageElement) {
-        canvas = drawScaled(imageSource, imageSource.naturalWidth, imageSource.naturalHeight, { maxPixels: MAX_SOURCE_PIXELS });
-    } else if (imageSource instanceof HTMLCanvasElement) {
-        canvas = imageSource;
-    } else if (imageSource instanceof HTMLVideoElement) {
-        canvas = captureFrame(imageSource);
-    } else {
-        throw new Error('Invalid image source');
-    }
-    
-    if (progressCallback) progressCallback('Looking for caps...', 10);
-    
-    const circles = await detectCircles(canvas, capRadius);
-    
-    if (progressCallback) progressCallback(`Found ${circles.length} circles`, 40);
-    
-    if (circles.length === 0) {
-        return { sourceCanvas: canvas, circles: [], caps: [], clusters: [] };
-    }
-    
-    // Extract cap images
-    const caps = circles.map((circle, index) => ({
-        id: index,
-        circle,
-        image: extractCapImage(canvas, circle, cropSize(circle))
-    }));
-    
-    if (progressCallback) progressCallback('Clustering similar caps...', 60);
-    await new Promise(resolve => setTimeout(resolve, 0)); // Show the progress first
-    
-    // Group caps with the same artwork
-    const clusters = await clusterCaps(caps);
-    
-    if (progressCallback) progressCallback(`Found ${clusters.length} unique cap types`, 90);
-    
-    // Create result with image data URLs
-    const result = {
-        sourceCanvas: canvas,
-        circles,
-        caps,
-        clusters: clusters.map((cluster, idx) => ({
-            id: idx,
-            count: cluster.members.length,
-            color: cluster.color,
-            imageDataUrl: storedCapImage(canvas, cluster.representative.circle),
-            members: cluster.members.map(m => m.id),
-            descriptions: cluster.descriptions
-        }))
-    };
-    
-    if (progressCallback) progressCallback('Complete!', 100);
-    
-    return result;
-}
-
-/**
- * Draw the scanned photo, small enough for a preview, with the detected caps marked
- * @param {HTMLCanvasElement} canvas - Preview canvas, resized to fit
- * @param {{sourceCanvas: HTMLCanvasElement, circles: Array, clusters: Array}} scan - Result of scanImage
- * @param {number|null} [sampleRadius] - Show a ring of this radius (source px) instead of the detections
- */
-export function drawScanPreview(canvas, { sourceCanvas, circles, clusters }, sampleRadius = null) {
-    const size = fitWithin(sourceCanvas.width, sourceCanvas.height, { maxSide: 1200 });
-    canvas.width = size.width;
-    canvas.height = size.height;
-    canvas.getContext('2d').drawImage(sourceCanvas, 0, 0, size.width, size.height);
-
-    if (sampleRadius) {
-        const centre = { x: sourceCanvas.width / 2, y: sourceCanvas.height / 2, radius: sampleRadius };
-        drawDetectionOverlay(canvas, scaleCircles([centre], size.scale), null, false);
-    } else {
-        drawDetectionOverlay(canvas, scaleCircles(circles, size.scale), clusters);
-    }
-}
-
-/**
- * Draw detection overlay on canvas
- */
-export function drawDetectionOverlay(canvas, circles, clusters = null, numbered = true) {
-    const ctx = canvas.getContext('2d');
-    
-    // Create color map for clusters
-    const colorMap = new Map();
-    if (clusters) {
-        clusters.forEach((cluster, idx) => {
-            const hue = (idx * 137) % 360; // Golden angle for distinct colors
-            cluster.members.forEach(memberId => {
-                colorMap.set(memberId, `hsl(${hue}, 70%, 50%)`);
-            });
-        });
-    }
-    
-    // Draw circles
-    circles.forEach((circle, idx) => {
-        ctx.beginPath();
-        if (circle.outline) {
-            const { x, y, rx, ry, angle } = circle.outline;
-            ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
-        } else {
-            ctx.arc(circle.x, circle.y, circle.radius, 0, Math.PI * 2);
-        }
-        ctx.strokeStyle = colorMap.get(idx) || '#00ff00';
-        ctx.lineWidth = Math.max(3, canvas.width / 250);
-        ctx.stroke();
-        if (!numbered) return;
-        
-        // Draw index number
-        ctx.fillStyle = colorMap.get(idx) || '#00ff00';
-        ctx.font = `bold ${Math.max(14, Math.round(circle.radius * 0.5))}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(idx + 1), circle.x, circle.y);
-    });
-}
-
