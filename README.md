@@ -258,6 +258,7 @@ image2beercaps/
 ├── js/
 │   ├── angleMarks.js        # Shows in the grid and legend how to turn the caps
 │   ├── app.js               # UI logic and event handling
+│   ├── capCentre.js         # Finds the middle of a cap's face
 │   ├── capDetector.js       # Finds caps of any size in a photo
 │   ├── capGeometry.js       # Circle math for the scanner
 │   ├── capGrouping.js       # Groups equal caps and finds them in the library

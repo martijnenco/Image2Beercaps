@@ -92,65 +92,61 @@ test('an old 64 px image matches a sharp one', () => {
 });
 
 test('a reflection does not hide that two caps are the same', () => {
-    const shiny = describe(capT, { turn: 1, reflection: true });
-    assert.ok(shiny.glare);
-    assert.equal(compareCaps(shiny, describe(capT), samePhoto).result, SAME);
-});
-
-test('a white spot in the print is not taken for a reflection', () => {
-    const spot = (u, v) => Math.hypot(u, v - 0.35) < 0.24;
-    const numbered = (...shapes) => {
-        const cap = design(RED, [ring(0.65, 0.06), box(0, -0.25, 0.7, 0.14)]);
-        cap.shapes.push([spot, [250, 250, 250]], ...shapes.map(shape => [shape, [20, 20, 20]]));
-        return cap;
-    };
-    const one = numbered(box(0, 0.46, 0.05, 0.12));
-    const other = numbered(box(0, 0.46, 0.2, 0.05));
-    const stored = describe(one);
-    assert.ok(stored.glare, 'it does look like one');
-    assert.equal(compareCaps(describe(one, { turn: 1.4, seed: 3 }), stored, samePhoto).result, SAME);
-    assert.notEqual(compareCaps(describe(other, { turn: 1.4, seed: 3 }), stored, samePhoto).result, SAME);
+    assert.equal(compareCaps(describe(capT, { turn: 1, reflection: true }), describe(capT), samePhoto).result, SAME);
+    assert.notEqual(compareCaps(describe(capE, { turn: 1, reflection: true }), describe(capT), samePhoto).result, SAME);
 });
 
 test('equal colors with other print are never the same', () => {
     for (const turn of [0, 1.2, 3.3]) {
         assert.notEqual(compareCaps(describe(capE, { turn }), describe(capT), samePhoto).result, SAME);
     }
-    // Only a small mark differs
-    const marked = design(RED, [ring(0.65, 0.06), ...letterT, box(0.4, 0.2, 0.14, 0.14)]);
-    assert.notEqual(compareCaps(describe(marked, { turn: 0.5 }), describe(capT), samePhoto).result, SAME);
     // Same print in another color
     const variant = design(BLUE, [ring(0.65, 0.06), ...letterT]);
     assert.equal(compareCaps(describe(variant, { turn: 0.5 }), describe(capT)).result, DIFFERENT);
 });
 
-test('a blurred cap matches its own design, but not one that differs in a small mark', () => {
-    const marked = design(RED, [ring(0.65, 0.06), ...letterT, box(0.4, 0.2, 0.14, 0.14)]);
+test('a small extra, like a first name, does not make another design', () => {
+    const star = (u, v) => Math.hypot(u, v) < 0.75 * (0.55 + 0.45 * Math.cos(5 * Math.atan2(v, u)));
+    const plain = design(RED, [star]);
+    const named = design(RED, [star]);
+    named.shapes.push(...[-0.15, -0.05, 0.05, 0.15].map(x => [box(x, 0, 0.05, 0.12), [30, 30, 30]]));
+    assert.equal(compareCaps(describe(named, { turn: 0.5 }), describe(plain), samePhoto).result, SAME);
+});
+
+test('caps of one brand that differ in one half are not the same', () => {
+    const SILVER = [150, 135, 110], INK = [30, 40, 75], CREAM = [215, 200, 170], DARK = [75, 68, 58];
+    const letters = (y, width, height) => [-0.42, -0.21, 0, 0.21, 0.42].map((x, i) => box(x * width, y, 0.07 + 0.03 * (i % 2), height));
+    const half = (color, ink, text) => ({
+        base: SILVER,
+        shapes: [
+            [box(0, -0.38, 0.8, 0.66), INK], [box(0, -0.38, 0.7, 0.56), RED], [ring(0.8, 0.06), INK],
+            ...[0, 1, 2, 3].map(k => [box(0, 0.14 * k - 0.58, 0.15 + 0.2 * (k % 2), 0.06), CREAM]),
+            [(u, v) => v > 0.15 && Math.hypot(u, v) < 0.77, color], ...text.map(shape => [shape, ink])
+        ]
+    });
+    const dark = half(DARK, CREAM, [...letters(0.33, 1.1, 0.12), ...letters(0.57, 0.8, 0.12)]);
+    const light = half(CREAM, INK, [...letters(0.39, 0.7, 0.18), ...letters(0.65, 1, 0.06)]);
+    const other = { turn: 0.8, gain: [1.05, 0.9, 0.7], seed: 5 };
+    assert.equal(compareCaps(describe(dark), describe(dark, other)).result, SAME);
+    assert.equal(compareCaps(describe(light), describe(light, other)).result, SAME);
+    assert.notEqual(compareCaps(describe(dark), describe(light, other)).result, SAME);
+});
+
+test('a blurred cap matches its own design, but no other one', () => {
     const soft = describeCap(outOfFocus(photo(capT, { turn: 1.3, seed: 3 }), 3));
     assert.equal(compareCaps(soft, describe(capT)).result, SAME);
-    assert.notEqual(compareCaps(soft, describe(marked)).result, SAME);
-    const softMarked = describeCap(outOfFocus(photo(marked, { turn: 4, seed: 8 }), 3));
-    assert.notEqual(compareCaps(soft, softMarked, samePhoto).result, SAME);
+    assert.notEqual(compareCaps(soft, describe(capE)).result, SAME);
+    const uneven = describeCap(outOfFocus(photo(capT, { turn: 2.4, seed: 3 }), 1, 3));
+    assert.equal(compareCaps(uneven, describeCap(outOfFocus(photo(capT, { seed: 2 }), 1, 3)), samePhoto).result, SAME);
 });
 
 test('a crop that is not centred on the print still matches', () => {
     // As cut from a photo taken at an angle: the print of both caps is off to the same side
-    const marked = design(RED, [ring(0.55, 0.06), ...letterT, box(0.35, 0.2, 0.14, 0.14)]);
-    const inner = design(RED, [ring(0.55, 0.06), ...letterT]);
-    const one = describe(inner, { y: -0.13 });
+    const inner = base => design(RED, [ring(0.55, 0.06), ...base]);
+    const one = describe(inner(letterT), { y: -0.13 });
     for (const turn of [0.8, 2, Math.PI, 4.5]) {
-        assert.equal(compareCaps(describe(inner, { turn, y: -0.13, seed: 5 }), one, samePhoto).result, SAME, `turned by ${turn}`);
-        assert.notEqual(compareCaps(describe(marked, { turn, y: -0.13, seed: 5 }), one, samePhoto).result, SAME);
-    }
-});
-
-test('blur in one direction does not hide that two caps are the same, but keeps others apart', () => {
-    const marked = design(RED, [ring(0.65, 0.06), ...letterT, box(0.4, 0.2, 0.14, 0.14)]);
-    const soft = (cap, turn, seed) => describeCap(outOfFocus(photo(cap, { turn, seed }), 1, 3));
-    const one = soft(capT, 0, 2);
-    for (const turn of [Math.PI / 2, 2.4]) {
-        assert.equal(compareCaps(soft(capT, turn, 3), one, samePhoto).result, SAME, `turned by ${turn}`);
-        assert.notEqual(compareCaps(soft(marked, turn, 3), one, samePhoto).result, SAME);
+        assert.equal(compareCaps(describe(inner(letterT), { turn, y: -0.13, seed: 5 }), one, samePhoto).result, SAME, `turned by ${turn}`);
+        assert.notEqual(compareCaps(describe(inner(letterE), { turn, y: -0.13, seed: 5 }), one, samePhoto).result, SAME);
     }
 });
 

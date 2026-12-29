@@ -1,10 +1,15 @@
 // Tells whether two round cap images show the same design, at any rotation. No DOM access.
 //
-// 1. Both caps are sampled on a coarse polar grid (rings x directions), where a rotation is only a shift.
-//    That gives the most likely angles quickly, enough to pick candidates from a large library.
-// 2. For a candidate, the second cap is laid exactly over the first one: angle, centre, size and a slight squash
-//    are refined, and brightness, contrast, color cast and lighting gradients are evened out.
-// 3. What still differs is judged per small window, so that a different word counts even if the rest is equal.
+// Photos of the same cap differ a lot: dim or colored light, shades, reflections, shiny metal, raised print, blur.
+// 1. Pixels are turned into lightness and two hues that do not depend on how much light a cap gets, and the image is
+//    centred on the cap's round face.
+// 2. Both caps are sampled on a coarse polar grid (rings x directions), where a rotation is only a shift. That gives
+//    the most likely angles quickly, enough to pick candidates from many caps.
+// 3. For a candidate, the second cap is laid exactly over the first one: angle, centre, size and a slight squash.
+// 4. The print is compared window by window. Most windows must agree: a reflection, a scratch or a first name on an
+//    otherwise equal cap is accepted, but a ring of text that only one cap has is not.
+
+import { findCapCentre } from './capCentre.js';
 
 /** Results of compareCaps */
 export const SAME = 'same';
@@ -14,36 +19,37 @@ export const DIFFERENT = 'different';
 // Side of the images that are compared, and of the half-size copy used to find the alignment
 const FINE = 96;
 const COARSE = FINE / 2;
-// Part of the radius that is compared. Outside, a cap bends down to its crimped edge, which looks different from
-// every angle and shows light and shadow rather than artwork.
-const DISC = 0.76;
+// Part of the radius that is compared. Outside, a cap bends down to its crimped edge.
+const DISC = 0.86;
+// Part in which a cap is searched for any print at all
+const INNER_DISC = 0.7;
 
 const RINGS = 7;
 const DIRECTIONS = 64;
 const HARMONICS = 16;
 const CHANNELS = 3;
 // Start angles that are refined
-const STARTS = 6;
-// Where the middle of the other cap may be, in radii: crops of raised caps are often not centred on the print
+const STARTS = 8;
+// Where the middle of the other cap may be, in radii: the centre is not always found
 const CENTRES = [[0, 0]];
-for (const [distance, points] of [[0.13, 6], [0.26, 10]]) {
+for (const [distance, points] of [[0.1, 6], [0.2, 10], [0.3, 14], [0.4, 18]]) {
     for (let i = 0; i < points; i++) {
         CENTRES.push([distance * Math.cos(2 * Math.PI * i / points), distance * Math.sin(2 * Math.PI * i / points)]);
     }
 }
-// Weight of the color in coarseDistance
-const COARSE_COLOR = 0.6;
 // The best ones that are compared in full
 const FINALISTS = 2;
+// Part of the print that may be left over in the rough alignment; with more, the caps are not compared in full
+const MAX_LEFT_OVER = 0.8;
 
-// Images less sharp than the other one: blur (sigma in px of the fine image) tried on the sharper one
-const EXTRA_BLUR = [0, 0.9, 1.5, 2.3];
-
-// How strongly matchBlur keeps an image as it is
-const FILTER_INERTIA = 0.003;
+// Weight of lightness (per e-fold) and hue, and the light (levels, sum of r, g and b) below which they fade
+const LIGHTNESS = 60;
+const HUE = 300;
+const DARK = 30;
+const HUE_DARK = 60;
 
 // Largest accepted alignment: shift as part of the radius, stretch factor in any direction
-const MAX_SHIFT = 0.36;
+const MAX_SHIFT = 0.45;
 const MAX_STRETCH = 1.3;
 
 // Windows in which the artwork must agree
@@ -51,19 +57,18 @@ const WINDOW = 12;
 const WINDOW_STEP = 4;
 // Part of a window that must show both caps
 const MIN_SEEN = 0.4;
-// How far a window may be off, in px of the fine image
-const WINDOW_SLACK = 1;
-const WINDOW_SHIFTS = [];
-for (let y = -WINDOW_SLACK; y <= WINDOW_SLACK; y++) {
-    for (let x = -WINDOW_SLACK; x <= WINDOW_SLACK; x++) if (x || y) WINDOW_SHIFTS.push([x, y]);
-}
-WINDOW_SHIFTS.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
-// Expected difference between two pictures of the same cap (levels), besides the measured noise
-const BASE_NOISE = 1.2;
-// Part of the contrast that may differ
-const EXPECTED_MISFIT = 0.04;
 // Lighter and darker areas wider than this (px to each side) are taken as highlights and shades
-const SHADE_REACH = 4;
+const SHADE_REACH = 8;
+// Expected difference between two pictures of the same cap
+const NOISE = 3;
+// The same for coarseDistance, and its weight of the hue of the whole cap
+const COARSE_NOISE = 100;
+const COARSE_HUE = 0.003;
+// Difference in a window that counts as other print, and agreement below which it does
+const OTHER_PRINT = 12;
+const MAX_LIKENESS = 0.4;
+// Contrast of hues from which they can be judged without the lightness
+const CLEAR_HUE = 6;
 
 /** Blurred copy of a square image with 3 channels, separable Gaussian */
 function blur(source, size, sigma) {
@@ -90,11 +95,11 @@ function blur(source, size, sigma) {
     return pass(pass(source, 1, size), size, 1);
 }
 
-/** Resize the largest centred square of an RGBA image to size x size x RGB */
-function resample({ data, width, height }, size) {
+/** Resize the largest square of an RGBA image to size x size x RGB. centre is the middle to use, in radii. */
+function resample({ data, width, height }, size, centre = [0, 0]) {
     const side = Math.min(width, height);
-    const left = (width - side) / 2;
-    const top = (height - side) / 2;
+    const left = (width - side) / 2 + centre[0] * side / 2;
+    const top = (height - side) / 2 + centre[1] * side / 2;
     const out = new Float32Array(size * size * CHANNELS);
     // Average several points per pixel when shrinking
     const points = Math.max(1, Math.ceil(side / size));
@@ -132,6 +137,19 @@ function halve(source, size) {
                 out[o] = (source[p] + source[p + CHANNELS] + source[p + size * CHANNELS] + source[p + (size + 1) * CHANNELS]) / 4;
             }
         }
+    }
+    return out;
+}
+
+/** Turn RGB pixels into lightness and two hues that hardly depend on the amount of light */
+function toPrint(rgb) {
+    const out = new Float32Array(rgb.length);
+    for (let i = 0; i < rgb.length; i += CHANNELS) {
+        const r = rgb[i], g = rgb[i + 1], b = rgb[i + 2];
+        const sum = r + g + b;
+        out[i] = LIGHTNESS * Math.log(sum + DARK);
+        out[i + 1] = HUE * (r - g) / (sum + HUE_DARK);
+        out[i + 2] = HUE * (b - (r + g) / 2) / (sum + HUE_DARK);
     }
     return out;
 }
@@ -207,68 +225,8 @@ function sample(image, size, x, y, out, o) {
     }
 }
 
-// A reflection: one compact, almost white spot of at most this part of the disc
-const GLARE_LEVEL = 165;
-const MAX_GLARE = 0.09;
-
-/**
- * Find a reflection on a cap. Print can look the same, so it is only used to explain a difference.
- * @returns {Float32Array|null} 1 per pixel of the fine image that shows the reflection or its soft edge
- */
-function findGlare(fine, color) {
-    const { index, count } = discs[FINE];
-    const level = Math.max(GLARE_LEVEL, Math.min(...color) + 35);
-    const bright = new Uint8Array(FINE * FINE);
-    for (const i of index) {
-        const p = i * CHANNELS;
-        if (Math.min(fine[p], fine[p + 1], fine[p + 2]) >= level) bright[i] = 1;
-    }
-    // Thin print disappears when only the inner pixels are kept
-    const inner = new Uint8Array(FINE * FINE);
-    for (const i of index) {
-        let all = 1;
-        for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) all &= bright[i + y * FINE + x];
-        inner[i] = all;
-    }
-    let spot = null;
-    for (const first of index) {
-        if (!inner[first]) continue;
-        const stack = [first];
-        const found = [];
-        inner[first] = 0;
-        while (stack.length) {
-            const i = stack.pop();
-            found.push(i);
-            for (const next of [i - 1, i + 1, i - FINE, i + FINE]) {
-                if (inner[next]) {
-                    inner[next] = 0;
-                    stack.push(next);
-                }
-            }
-        }
-        if (!spot || found.length > spot.length) spot = found;
-    }
-    if (!spot) return null;
-    let cx = 0, cy = 0;
-    for (const i of spot) {
-        cx += i % FINE / spot.length;
-        cy += Math.floor(i / FINE) / spot.length;
-    }
-    // Radius of a round spot of this size, plus what was cut off above
-    const radius = Math.sqrt(spot.length / Math.PI) + 3;
-    const reach = Math.max(...spot.map(i => Math.hypot(i % FINE - cx, Math.floor(i / FINE) - cy))) + 3;
-    if (Math.PI * radius * radius > MAX_GLARE * count || reach > radius * 1.5 + 1) return null;
-    const mask = new Float32Array(FINE * FINE);
-    for (const i of index) {
-        if (Math.hypot(i % FINE - cx, Math.floor(i / FINE) - cy) <= reach * 1.25 + 3) mask[i] = 1;
-    }
-    return mask;
-}
-
 /** Horizontal and vertical slope of an image, per pixel */
-function slopes(image, size) {
-    const x = new Float32Array(image.length);
-    const y = new Float32Array(image.length);
+function slopes(image, size, x, y) {
     const line = size * CHANNELS;
     for (let row = 1; row < size - 1; row++) {
         for (let p = row * line + CHANNELS; p < (row + 1) * line - CHANNELS; p++) {
@@ -276,98 +234,52 @@ function slopes(image, size) {
             y[p] = (image[p + line] - image[p - line]) / 2;
         }
     }
-    return { x, y };
 }
 
-/** How strong the print on a cap is, apart from highlights and shades */
-function printContrast(coarseStructure) {
-    const { index, count } = discs[COARSE];
-    const smooth = new Float32Array(COARSE * COARSE * CHANNELS);
+/** How strong the print on a cap is, apart from highlights, shades and the edge of the face */
+function printContrast(print) {
+    const shade = blur(print, COARSE, 1.4);
+    const { index, u, v } = discs[COARSE];
+    let sum = 0, count = 0;
     index.forEach((p, i) => {
-        for (let c = 0; c < CHANNELS; c++) smooth[p * CHANNELS + c] = coarseStructure[i * CHANNELS + c];
+        if (u[i] * u[i] + v[i] * v[i] > INNER_DISC * INNER_DISC) return;
+        for (let c = 0; c < CHANNELS; c++) sum += (print[p * CHANNELS + c] - shade[p * CHANNELS + c]) ** 2;
+        count += CHANNELS;
     });
-    const shade = blur(smooth, COARSE, 5);
-    let sum = 0;
-    for (const p of index) for (let c = 0; c < CHANNELS; c++) sum += (smooth[p * CHANNELS + c] - shade[p * CHANNELS + c]) ** 2;
-    return Math.sqrt(sum / count / CHANNELS);
+    return Math.sqrt(sum / count);
+}
+
+/** Mean per channel within the disc */
+function meanColor(image) {
+    const { index, count } = discs[FINE];
+    return [0, 1, 2].map(c => index.reduce((sum, i) => sum + image[i * CHANNELS + c], 0) / count);
 }
 
 /**
- * How blurred the clearest edges of a cap are: their height divided by their slope, about 1 for a sharp image and
- * 2 where small print can't be read. Infinity if there are hardly any edges.
- */
-function edgeWidth(fine, glare) {
-    const { index } = discs[FINE];
-    const line = FINE * CHANNELS;
-    const grey = p => fine[p] + fine[p + 1] + fine[p + 2];
-    const edges = [];
-    for (const i of index) {
-        if (glare?.[i]) continue;
-        const p = i * CHANNELS;
-        const slope = Math.hypot(grey(p + CHANNELS) - grey(p - CHANNELS), grey(p + line) - grey(p - line)) / 2;
-        if (slope >= 9) edges.push({ p, slope });
-    }
-    edges.sort((a, b) => b.slope - a.slope);
-    const widths = [];
-    for (let k = 0; k < edges.length && k < index.length * 0.08; k += 2) {
-        const { p, slope } = edges[k];
-        let low = Infinity, high = -Infinity;
-        for (let y = -4; y <= 4; y++) {
-            for (let x = -4; x <= 4; x++) {
-                const value = grey(p + y * line + x * CHANNELS);
-                low = Math.min(low, value);
-                high = Math.max(high, value);
-            }
-        }
-        widths.push((high - low) / slope / 2.507);
-    }
-    return widths.length < 8 ? Infinity : widths.sort((a, b) => a - b)[widths.length >> 1];
-}
-
-/**
- * Prepare a cap image for comparing. The cap should fill the image; a few percent off is fine.
+ * Prepare a cap image for comparing. The cap should fill the image; it need not be centred exactly.
  * @param {ImageData} image - {data, width, height} of any size; of a non-square image, the centre is used
  * @param {number} [side] - Size of the original in px, if image was made from a larger or smaller one
- * @returns {Object} Description for compareCaps, about 0.5 MB; see summarizeCap for keeping many
+ * @returns {Object} Description for compareCaps, about 0.2 MB; see summarizeCap for keeping many
  */
 export function describeCap(image, side = Math.min(image.width, image.height)) {
-    const raw = resample(image, FINE);
-    const fine = blur(raw, FINE, 0.8);
-    const { index, count } = discs[FINE];
-    // Median, so that a reflection or print does not change the color much
-    const color = [0, 1, 2].map(c => {
-        const values = Float32Array.from(index, i => fine[i * CHANNELS + c]).sort();
-        return (values[count * 0.35 | 0] + values[count >> 1] + values[count * 0.65 | 0]) / 3;
-    });
-    // Without the reflection, so that it doesn't mislead the search for the angle
-    const glare = findGlare(fine, color);
-    const calm = fine.slice();
-    if (glare) for (const i of index) if (glare[i]) for (let c = 0; c < CHANNELS; c++) calm[i * CHANNELS + c] = color[c];
-    const coarse = blur(halve(calm, FINE), COARSE, 0.8);
-    const coarseStructure = removeLighting(warp(coarse, COARSE, identity, new Float32Array(discs[COARSE].count * CHANNELS)), COARSE);
+    const centre = findCapCentre(toPrint(blur(resample(image, FINE), FINE, 0.8)), FINE);
+    return describe(resample(image, FINE, centre), side);
+}
+
+function describe(raw, side) {
+    const soft = blur(raw, FINE, 0.8);
+    const fine = toPrint(soft);
+    const coarse = blur(halve(fine, FINE), COARSE, 0.8);
+    const { index, count } = discs[COARSE];
+    const coarseStructure = removeLighting(warp(coarse, COARSE, identity, new Float32Array(count * CHANNELS)), COARSE);
     const print = new Float32Array(coarse.length);
-    const ink = printContrast(coarseStructure);
-    discs[COARSE].index.forEach((p, i) => {
+    index.forEach((p, i) => {
         for (let c = 0; c < CHANNELS; c++) print[p * CHANNELS + c] = coarseStructure[i * CHANNELS + c];
     });
-
-    // Noise: typical difference to the neighbours in the calmest part of the cap
-    const rough = [];
-    for (let k = 0; k < count; k += 3) {
-        const i = index[k] * CHANNELS;
-        let sum = 0;
-        for (let c = 0; c < CHANNELS; c++) {
-            const d = fine[i + c] - (fine[i + c - 3] + fine[i + c + 3] + fine[i + c - 3 * FINE] + fine[i + c + 3 * FINE]) / 4;
-            sum += d * d;
-        }
-        rough.push(sum / CHANNELS);
-    }
-    rough.sort((a, b) => a - b);
-    const noise = Math.sqrt(rough[rough.length * 0.3 | 0]) * 2;
-
     return {
-        side, raw, fine, blurred: [calm], fineSlopes: slopes(calm, FINE), coarse, coarseSlopes: slopes(coarse, COARSE),
-        coarseStructure, ink, color, noise, glare, edgeWidth: edgeWidth(fine, glare), polar: polarFeatures(print, COARSE), print
+        side, raw: Uint8ClampedArray.from(raw), fine, coarse, coarseStructure, print,
+        ink: printContrast(print), color: meanColor(soft), hue: meanColor(fine),
+        polar: polarFeatures(print, COARSE)
     };
 }
 
@@ -376,10 +288,8 @@ export function describeCap(image, side = Math.min(image.width, image.height)) {
  * @param {Object} cap - Result of describeCap
  * @returns {Object}
  */
-export function summarizeCap({ side, raw, color, polar }) {
-    const data = new Uint8ClampedArray(FINE * FINE * 4).fill(255);
-    for (let i = 0; i < FINE * FINE; i++) for (let c = 0; c < CHANNELS; c++) data[i * 4 + c] = raw[i * CHANNELS + c];
-    return { side, color, polar, image: { data, width: FINE, height: FINE } };
+export function summarizeCap({ side, raw, color, hue, polar }) {
+    return { side, raw, color, hue, polar };
 }
 
 /**
@@ -387,8 +297,8 @@ export function summarizeCap({ side, raw, color, polar }) {
  * @param {Object} summary - Result of summarizeCap
  * @returns {Object}
  */
-export function restoreCap({ image, side }) {
-    return describeCap(image, side);
+export function restoreCap({ raw, side }) {
+    return describe(Float32Array.from(raw), side);
 }
 
 /** Agreement of two caps for every turn. With sharp, fine print counts as much as large shapes. */
@@ -414,16 +324,13 @@ const turnScores = new Float64Array(DIRECTIONS);
  * Quick estimate of how different two caps are, to pick candidates for compareCaps
  * @param {Object} a - Result of describeCap or summarizeCap
  * @param {Object} b - Result of describeCap or summarizeCap
- * @returns {number} Root mean square difference in color levels at the best angle
+ * @returns {number} 0 for equal print, about 1 for unrelated print
  */
 export function coarseDistance(a, b) {
     correlate(a.polar, b.polar, turnScores, false);
-    const structure = a.polar.energy + b.polar.energy - 2 * Math.max(...turnScores);
-    const d = a.color.map((value, c) => value - b.color[c]);
-    const grey = (d[0] + d[1] + d[2]) / CHANNELS;
-    // Lightness depends most on the photo, so it counts less
-    const color = d.reduce((sum, value) => sum + (value - grey) ** 2, 0) + grey * grey * CHANNELS * 0.15;
-    return Math.sqrt(Math.max(0, structure + color * COARSE_COLOR) / CHANNELS);
+    const likeness = Math.max(...turnScores) / Math.sqrt((a.polar.energy + COARSE_NOISE) * (b.polar.energy + COARSE_NOISE));
+    const hue = Math.hypot(a.hue[1] - b.hue[1], a.hue[2] - b.hue[2]);
+    return Math.max(0, 1 - likeness) + hue * COARSE_HUE;
 }
 
 /**
@@ -435,15 +342,16 @@ function likelyStarts(a, b) {
     const peaks = [];
     b.polars.forEach((polar, centre) => {
         correlate(a.polar, polar, turnScores, true);
+        const scale = Math.sqrt(polar.sharpEnergy + 1);
         for (let turn = 0; turn < DIRECTIONS; turn++) {
             const before = turnScores[(turn + DIRECTIONS - 1) % DIRECTIONS];
             const after = turnScores[(turn + 1) % DIRECTIONS];
             if (turnScores[turn] < before || turnScores[turn] <= after) continue;
-            peaks.push({ turn, centre, distance: polar.sharpEnergy - 2 * turnScores[turn] });
+            peaks.push({ turn, centre, score: turnScores[turn] / scale });
         }
     });
     if (!peaks.length) return [identity.slice()];
-    return peaks.sort((p, q) => p.distance - q.distance).slice(0, STARTS).map(({ turn, centre }) => {
+    return peaks.sort((p, q) => q.score - p.score).slice(0, STARTS).map(({ turn, centre }) => {
         const [x, y] = CENTRES[centre];
         return [COS[turn], -SIN[turn], x, SIN[turn], COS[turn], y];
     });
@@ -511,14 +419,26 @@ function removeLighting(values, size) {
     return values;
 }
 
-/** Values of an image within the disc, laid over the other cap by the transform t = [xx, xy, x, yx, yy, y] */
-function warp(image, size, t, out) {
+/**
+ * Values of an image within the disc, laid over the other cap by the transform t = [xx, xy, x, yx, yy, y].
+ * first and step select some of the pixels.
+ */
+function warp(image, size, t, out, first = 0, step = 1) {
     const { count, u, v } = discs[size];
-    const half = size / 2;
-    for (let i = 0; i < count; i++) {
-        sample(image, size,
-            half * (1 + t[0] * u[i] + t[1] * v[i] + t[2]) - 0.5,
-            half * (1 + t[3] * u[i] + t[4] * v[i] + t[5]) - 0.5, out, i * CHANNELS);
+    const half = size / 2, end = size - 1.001, line = size * CHANNELS;
+    const xx = half * t[0], xy = half * t[1], left = half * (1 + t[2]) - 0.5;
+    const yx = half * t[3], yy = half * t[4], top = half * (1 + t[5]) - 0.5;
+    // The same as sample(), written out because most of the time is spent here
+    for (let i = first; i < count; i += step) {
+        const x = Math.max(0, Math.min(end, xx * u[i] + xy * v[i] + left));
+        const y = Math.max(0, Math.min(end, yx * u[i] + yy * v[i] + top));
+        const x0 = x | 0, y0 = y | 0;
+        const fx = x - x0, fy = y - y0;
+        const w11 = fx * fy, w10 = fx - w11, w01 = fy - w11, w00 = 1 - fx - w01;
+        const p = y0 * line + x0 * CHANNELS, d = p + line, o = i * CHANNELS;
+        out[o] = w00 * image[p] + w10 * image[p + 3] + w01 * image[d] + w11 * image[d + 3];
+        out[o + 1] = w00 * image[p + 1] + w10 * image[p + 4] + w01 * image[d + 1] + w11 * image[d + 4];
+        out[o + 2] = w00 * image[p + 2] + w10 * image[p + 5] + w01 * image[d + 2] + w11 * image[d + 5];
     }
     return out;
 }
@@ -541,7 +461,10 @@ function contrast(a, b) {
 const scratch = {};
 for (const size of [FINE, COARSE]) {
     const length = discs[size].count * CHANNELS;
-    scratch[size] = { b: new Float32Array(length), dx: new Float32Array(length), dy: new Float32Array(length) };
+    scratch[size] = {
+        a: new Float32Array(length), b: new Float32Array(length), dx: new Float32Array(length), dy: new Float32Array(length),
+        slopeX: new Float32Array(size * size * CHANNELS), slopeY: new Float32Array(size * size * CHANNELS)
+    };
 }
 
 // How the scale, turn and shift of a similarity change the 6 numbers of a transform
@@ -553,14 +476,14 @@ const AFFINE = [0, 1, 2, 3, 4, 5].map(i => [0, 1, 2, 3, 4, 5].map(k => k === i ?
  * @param {Array<Array<number>>} moves - Allowed changes of the transform: SIMILARITY or AFFINE
  * @returns {number} Mean squared difference before the last step (reflections count less)
  */
-function refine(target, image, imageSlopes, size, t, steps, moves) {
+function refine(target, image, size, t, steps, moves) {
     const { count, u, v } = discs[size];
-    const { b, dx, dy } = scratch[size];
+    const { b, dx, dy, slopeX, slopeY } = scratch[size];
     let error = Infinity;
     for (let step = 0; step < steps; step++) {
         warp(image, size, t, b);
-        warp(imageSlopes.x, size, t, dx);
-        warp(imageSlopes.y, size, t, dy);
+        warp(slopeX, size, t, dx, step % 2, 2); // Every other pixel is enough
+        warp(slopeY, size, t, dy, step % 2, 2);
         removeLighting(b, size);
         const gain = contrast(target, b);
 
@@ -570,10 +493,10 @@ function refine(target, image, imageSlopes, size, t, steps, moves) {
         const limit = Math.max(1500, 4 * usual / count);
 
         // Sums of slope products times 1, u, v, u*u, u*v, v*v
-        const xx = [0, 0, 0, 0, 0, 0], xy = [0, 0, 0, 0, 0, 0], yy = [0, 0, 0, 0, 0, 0];
-        const right = [0, 0, 0, 0, 0, 0];
+        const xx = new Float64Array(6), xy = new Float64Array(6), yy = new Float64Array(6), terms = new Float64Array(6);
+        const right = new Float64Array(6);
         let sum = 0, weights = 0;
-        for (let i = step % 2; i < count; i += 2) { // Every other pixel is enough
+        for (let i = step % 2; i < count; i += 2) {
             let squared = 0, sxx = 0, sxy = 0, syy = 0, sxr = 0, syr = 0;
             for (let c = 0, k = i * CHANNELS; c < CHANNELS; c++, k++) {
                 const r = target[k] - gain[c] * b[k];
@@ -589,7 +512,8 @@ function refine(target, image, imageSlopes, size, t, steps, moves) {
             sum += squared * weight;
             weights += weight;
             const wu = weight * u[i], wv = weight * v[i];
-            const terms = [weight, wu, wv, wu * u[i], wu * v[i], wv * v[i]];
+            terms[0] = weight; terms[1] = wu; terms[2] = wv;
+            terms[3] = wu * u[i]; terms[4] = wu * v[i]; terms[5] = wv * v[i];
             for (let k = 0; k < 6; k++) {
                 xx[k] += sxx * terms[k];
                 xy[k] += sxy * terms[k];
@@ -635,16 +559,15 @@ function isPlausible(t) {
     return det > 0 && sum + spread < MAX_STRETCH ** 2 && sum - spread > 1 / MAX_STRETCH ** 2;
 }
 
-function blurred(cap, level) {
-    return cap.blurred[level] ??= blur(cap.blurred[0], FINE, EXTRA_BLUR[level]);
-}
-
 const fineCount = discs[FINE].count;
 const identity = [1, 0, 0, 0, 1, 0];
 
-function structure(cap, level) {
-    cap.structure ??= [];
-    return cap.structure[level] ??= removeLighting(warp(blurred(cap, level), FINE, identity, new Float32Array(fineCount * CHANNELS)), FINE);
+let lastCap = null;
+/** Print of a cap in full detail, without lighting */
+function structure(cap) {
+    if (lastCap !== cap) removeLighting(warp(cap.fine, FINE, identity, scratch[FINE].a), FINE);
+    lastCap = cap;
+    return scratch[FINE].a;
 }
 
 function summedArea(values, table) {
@@ -680,122 +603,177 @@ const windows = (() => {
     for (let y = 0; y + WINDOW <= FINE; y += WINDOW_STEP) {
         for (let x = 0; x + WINDOW <= FINE; x += WINDOW_STEP) {
             const pixels = windowSum(ones, x, y);
-            if (pixels >= WINDOW * WINDOW * 0.7) list.push({ x, y, pixels });
+            if (pixels >= WINDOW * WINDOW / 2) list.push({ x, y, pixels });
         }
     }
     return list;
 })();
-// Detail of both caps per pixel and channel, and the pixels that count, for worstWindow
-const planes = [0, 1].map(() => new Float32Array(FINE * FINE * CHANNELS));
-const inPlay = new Uint8Array(FINE * FINE);
 const maps = [0, 1, 2].map(() => new Float32Array(fineCount));
+const plane = new Float32Array(fineCount);
+const detailA = new Float32Array(fineCount * CHANNELS);
+const detailB = new Float32Array(fineCount * CHANNELS);
 
-/** Share of the artwork that differs between two aligned caps, 0 = none, about 1 = unrelated */
-function misfit(a, b, noise, skip) {
-    const gain = contrast(a, b);
-    let residuals = 0, prints = 0, used = 0;
-    for (let i = 0; i < fineCount; i++) {
-        if (skip[i]) continue;
-        used++;
-        for (let c = 0; c < CHANNELS; c++) {
-            const va = a[i * CHANNELS + c];
-            const vb = b[i * CHANNELS + c] * gain[c];
-            residuals += (va - vb) ** 2;
-            prints += va * va + vb * vb;
-        }
-    }
-    return residuals / (prints + 2 * CHANNELS * noise * noise * used + 1);
-}
-
-/**
- * Difference between two aligned caps in the worst window, compared to what may be expected there
- * @param {Uint8Array} skip - 1 per disc pixel that must not count
- */
-function worstWindow(a, b, noise, skip) {
-    const gain = contrast(a, b);
+/** The print on a cap: without noise (small mean) and without highlights and shades (large mean) */
+function printDetail(values, seen, used, out) {
     const { index } = discs[FINE];
-    const used = summedArea(skip.map(value => 1 - value), tables[0]);
-    const products = maps;
-    for (const map of products) map.fill(0);
-    const detail = new Float32Array(fineCount);
-    for (const plane of planes) plane.fill(0);
-    inPlay.fill(0);
-    for (let i = 0; i < fineCount; i++) inPlay[index[i]] = 1 - skip[i];
     for (let c = 0; c < CHANNELS; c++) {
-        [a, b].forEach((values, k) => {
-            for (let i = 0; i < fineCount; i++) detail[i] = skip[i] ? 0 : values[i * CHANNELS + c] * (k ? gain[c] : 1);
-            const table = summedArea(detail, tables[1]);
-            for (let i = 0; i < fineCount; i++) {
-                if (skip[i]) continue;
-                const x = index[i] % FINE, y = Math.floor(index[i] / FINE);
-                // Averages out noise with the small mean, and highlights and shades with the large one
-                planes[k][index[i] * CHANNELS + c] = boxSum(table, x, y, 1) / boxSum(used, x, y, 1) -
-                    boxSum(table, x, y, SHADE_REACH) / boxSum(used, x, y, SHADE_REACH);
-            }
-        });
+        for (let i = 0; i < fineCount; i++) plane[i] = seen[i] ? values[i * CHANNELS + c] : 0;
+        const table = summedArea(plane, tables[1]);
         for (let i = 0; i < fineCount; i++) {
-            const va = planes[0][index[i] * CHANNELS + c], vb = planes[1][index[i] * CHANNELS + c];
-            products[0][i] += va * va;
-            products[1][i] += va * vb;
-            products[2][i] += vb * vb;
+            const x = index[i] % FINE, y = Math.floor(index[i] / FINE);
+            out[i * CHANNELS + c] = seen[i] ? boxSum(table, x, y, 1) / boxSum(used, x, y, 1) -
+                boxSum(table, x, y, SHADE_REACH) / boxSum(used, x, y, SHADE_REACH) : 0;
         }
     }
-    const [aa, ab, bb] = products.map((map, k) => summedArea(map, tables[k + 1]));
-    const differences = windows.filter(({ x, y, pixels }) => windowSum(used, x, y) > pixels * MIN_SEEN).map(({ x, y }) => ({
-        x, y,
-        ratio: windowDifference(windowSum(aa, x, y), windowSum(ab, x, y), windowSum(bb, x, y), windowSum(used, x, y), noise)
-    })).sort((p, q) => q.ratio - p.ratio);
-    let worst = 0;
-    for (const { x, y, ratio } of differences) {
-        if (ratio <= worst) break;
-        worst = Math.max(worst, shiftedDifference(x, y, ratio, noise, worst));
-    }
-    return worst;
+    return out;
 }
 
-/** What differs in a window, from the sums of a * a, a * b and b * b over its pixels */
-function windowDifference(aa, ab, bb, pixels, noise) {
-    const expected = pixels * CHANNELS * noise * noise;
-    // Highlights and shades change the contrast locally
-    const gain = Math.max(0.7, Math.min(1.4, (ab + expected) / (bb + expected)));
-    const residual = aa - 2 * gain * ab + gain * gain * bb;
-    // Print never fits perfectly: edges are always a bit off
-    return residual / (expected + (aa + bb) * EXPECTED_MISFIT + pixels);
+/** Tables with the sums of a * a, a * b and b * b over the given channels */
+function productTables(a, b, gain, first, last) {
+    for (const map of maps) map.fill(0);
+    for (let c = first; c <= last; c++) {
+        for (let i = 0; i < fineCount; i++) {
+            const va = a[i * CHANNELS + c], vb = b[i * CHANNELS + c] * gain[c];
+            maps[0][i] += va * va;
+            maps[1][i] += va * vb;
+            maps[2][i] += vb * vb;
+        }
+    }
+    return maps.map((map, k) => summedArea(map, tables[k + 1]));
 }
+
+/** The point halfway between the centres of two aligned caps, on the first one, in case one of them is off */
+function middleOf(t) {
+    const det = t[0] * t[4] - t[1] * t[3];
+    return [(t[1] * t[5] - t[4] * t[2]) / det / 2, (t[3] * t[2] - t[0] * t[5]) / det / 2];
+}
+
+// Overlapping areas of a cap that are also judged on their own: how many, their distance from the centre and their
+// radius, in radii of the cap, and the print contrast below which an area says nothing
+const AREAS = 12;
+const AREA_DISTANCE = 0.5;
+const AREA_RADIUS = 0.5;
+const AREA_PRINT = 12;
+const MIN_AREA_WINDOWS = 6;
+// Numbers of the windows in each area
+const areas = Array.from({ length: AREAS }, (_, k) => {
+    const x = AREA_DISTANCE * Math.cos(2 * Math.PI * k / AREAS), y = AREA_DISTANCE * Math.sin(2 * Math.PI * k / AREAS);
+    const inRadii = start => 2 * (start + WINDOW / 2) / FINE - 1;
+    return windows.flatMap((window, i) => Math.hypot(inRadii(window.x) - x, inRadii(window.y) - y) <= AREA_RADIUS ? [i] : []);
+});
+
+const seenByBoth = new Uint8Array(fineCount);
 
 /**
- * Smallest difference when the window is moved a little on the second cap: near the edge the print bends down the
- * side of the cap, so no single transform fits everywhere
- * @param {number} difference - Without moving it
- * @param {number} enough - Stop at this difference
+ * How well the print of two aligned caps agrees
+ * @returns {{agreement: number, weakest: number, foreign: number}} agreement: average over the windows, 1 for equal and
+ *   about 0 for unrelated print, stronger print counts more; weakest: the same for the area that agrees least; foreign:
+ *   share of the windows with print in a hue only one cap has
  */
-function shiftedDifference(x, y, difference, noise, enough) {
-    const [a, b] = planes;
-    for (const [right, down] of WINDOW_SHIFTS) {
-        if (difference <= enough) break;
-        const offset = down * FINE + right;
-        let aa = 0, ab = 0, bb = 0, pixels = 0, all = 0;
-        for (let row = y; row < y + WINDOW; row++) {
-            for (let i = row * FINE + x; i < row * FINE + x + WINDOW; i++) {
-                all += inPlay[i];
-                if (!inPlay[i] || !inPlay[i + offset]) continue;
-                pixels++;
-                for (let p = i * CHANNELS, q = (i + offset) * CHANNELS, end = p + CHANNELS; p < end; p++, q++) {
-                    aa += a[p] * a[p];
-                    ab += a[p] * b[q];
-                    bb += b[q] * b[q];
-                }
-            }
-        }
-        if (pixels > all * 0.75) difference = Math.min(difference, windowDifference(aa, ab, bb, pixels, noise));
+function comparePrint(a, b, t) {
+    const { count, u, v } = discs[FINE];
+    const [mx, my] = middleOf(t);
+    for (let i = 0; i < count; i++) seenByBoth[i] = (u[i] - mx) ** 2 + (v[i] - my) ** 2 <= DISC * DISC ? 1 : 0;
+    const used = summedArea(seenByBoth, tables[0]);
+    printDetail(structure(a), seenByBoth, used, detailA);
+    printDetail(removeLighting(warp(b.fine, FINE, t, scratch[FINE].b), FINE), seenByBoth, used, detailB);
+    const gain = contrast(detailA, detailB);
+
+    const noise = NOISE * NOISE;
+    const seen = windows.map(({ x, y, pixels }) => ({ x, y, pixels, count: windowSum(used, x, y) }));
+    // Hue alone tells most where shiny metal changes from dark to bright; reflections, though, have no hue of their own
+    const measure = (first, last) => {
+        const [aa, ab, bb] = productTables(detailA, detailB, gain, first, last);
+        return seen.map(({ x, y, count }) => {
+            const powerA = windowSum(aa, x, y) / count, powerB = windowSum(bb, x, y) / count;
+            const common = windowSum(ab, x, y) / count;
+            return {
+                power: Math.max(powerA, powerB), difference: powerA + powerB - 2 * common,
+                likeness: common / Math.sqrt((powerA + noise) * (powerB + noise))
+            };
+        });
+    };
+    const all = measure(0, 2);
+    const hues = measure(1, 2);
+    const strength = all.map(({ power }) => Math.sqrt(power));
+    const likeness = all.map((one, i) => hues[i].power > CLEAR_HUE ** 2 ? Math.max(one.likeness, hues[i].likeness) : one.likeness);
+    let sum = 0, weights = 0, foreign = 0, compared = 0;
+    seen.forEach(({ pixels, count }, i) => {
+        if (count < pixels * MIN_SEEN) return;
+        sum += strength[i] * likeness[i];
+        weights += strength[i];
+        if (count < pixels * 0.6) return;
+        compared++;
+        if (hues[i].difference > OTHER_PRINT ** 2 && hues[i].likeness < MAX_LIKENESS) foreign++;
+    });
+    let weakest = 1;
+    for (const area of areas) {
+        const inside = area.filter(i => seen[i].count >= seen[i].pixels * 0.6);
+        const print = inside.reduce((total, i) => total + strength[i], 0);
+        if (inside.length < MIN_AREA_WINDOWS || print < inside.length * AREA_PRINT) continue;
+        weakest = Math.min(weakest, inside.reduce((total, i) => total + strength[i] * likeness[i], 0) / print);
     }
-    return difference;
+    return { agreement: weights ? sum / weights : 0, weakest, foreign: foreign / Math.max(1, compared) };
 }
 
-/** Lightness and color difference of the caps as a whole, about 1 per just noticeable step */
-function colorDifference(a, b) {
-    const [p, q] = [a.color, b.color].map(toLab);
-    return { lightness: Math.abs(p[0] - q[0]), chroma: Math.hypot(p[1] - q[1], p[2] - q[2]) };
+// Points at which the rims are compared, in radii
+const RIM_RADII = [0.88, 0.92, 0.96];
+const RIM_DIRECTIONS = 96;
+
+/** Difference in lightness and hue of the rims, each compared to the average of its cap */
+function rimDifference(a, b, t) {
+    const [mx, my] = middleOf(t);
+    const values = [0, 1, 2, 3, 4, 5].map(() => []);
+    const pixel = [0, 0, 0];
+    const read = (image, x, y) => sample(image, FINE, FINE / 2 * (1 + x) - 0.5, FINE / 2 * (1 + y) - 0.5, pixel, 0);
+    for (let k = 0; k < RIM_DIRECTIONS; k++) {
+        const cos = Math.cos(2 * Math.PI * k / RIM_DIRECTIONS), sin = Math.sin(2 * Math.PI * k / RIM_DIRECTIONS);
+        for (const radius of RIM_RADII) {
+            const u = mx + radius * cos, v = my + radius * sin;
+            const x = t[0] * u + t[1] * v + t[2], y = t[3] * u + t[4] * v + t[5];
+            if (Math.max(Math.abs(u), Math.abs(v), Math.abs(x), Math.abs(y)) > 0.97) continue;
+            read(a.fine, u, v);
+            for (let c = 0; c < CHANNELS; c++) values[c].push(pixel[c] - a.hue[c]);
+            read(b.fine, x, y);
+            for (let c = 0; c < CHANNELS; c++) values[CHANNELS + c].push(pixel[c] - b.hue[c]);
+        }
+    }
+    const mean = list => list.reduce((sum, value) => sum + value, 0) / Math.max(1, list.length);
+    const median = list => list.sort((p, q) => p - q)[list.length >> 1] ?? 0;
+    return {
+        light: Math.abs(median(values[0]) - median(values[3])),
+        hue: Math.hypot(mean(values[1]) - mean(values[4]), mean(values[2]) - mean(values[5]))
+    };
+}
+
+/** Lay cap b over cap a and compare them */
+function overlay(a, b) {
+    const target = a.coarseStructure;
+    slopes(b.coarse, COARSE, scratch[COARSE].slopeX, scratch[COARSE].slopeY);
+    const improve = (starts, steps) => starts.map(({ t, start }) =>
+        ({ t, start, error: refine(target, b.coarse, COARSE, t, steps, SIMILARITY) })).sort((p, q) => p.error - q.error);
+    const starts = improve(improve(likelyStarts(a, b).map(start => ({ t: start.slice(), start })), 2).slice(0, STARTS / 2), 4);
+    // Several starts can lead to the same alignment
+    const finalists = [];
+    for (const start of starts) {
+        const isNew = finalists.every(({ t }) => Math.hypot(t[0] - start.t[0], t[3] - start.t[3]) > 0.1);
+        if (isNew && finalists.length < FINALISTS) finalists.push(start);
+    }
+    const print = target.reduce((sum, value) => sum + value * value, 0) / target.length;
+    if (finalists[0].error > MAX_LEFT_OVER * print) return { agreement: 0, weakest: 0, foreign: 0, rim: { light: 0, hue: 0 }, size: 0 };
+
+    slopes(b.fine, FINE, scratch[FINE].slopeX, scratch[FINE].slopeY);
+    let best = null;
+    for (const { t, start } of finalists) {
+        refine(target, b.coarse, COARSE, t, 3, AFFINE);
+        refine(structure(a), b.fine, FINE, t, 2, AFFINE);
+        if (!isPlausible(t)) t.splice(0, 6, ...start);
+        const compared = comparePrint(a, b, t);
+        if (!best || compared.agreement > best.agreement) best = { ...compared, t };
+    }
+    const { t } = best;
+    // The same artwork can come in another size on another cap, with something printed around it
+    return { ...best, rim: rimDifference(a, b, t), size: Math.abs(Math.log(t[0] * t[4] - t[1] * t[3])) / 2 };
 }
 
 function toLab(rgb) {
@@ -810,27 +788,24 @@ function toLab(rgb) {
     return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
 
-// Largest differences between two pictures of the same cap. Between photos, colors differ much more. A cap with
-// hardly any print offers little to compare, so its color must fit better and nothing may look like print.
-const LIMITS = {
-    samePhoto: { chroma: 6, lightness: 14, ink: 1.35 },
-    samePhotoPlain: { chroma: 3, lightness: 8, ink: 1.3 },
-    otherPhoto: { chroma: 14, lightness: 20, ink: 1.6 },
-    otherPhotoPlain: { chroma: 5, lightness: 10, ink: 1.3 }
-};
-// Largest difference in the print. Blur hides small print, so what is left of a difference counts more.
-const PRINT_LIMIT = { sharp: 1.2, blurred: 0.6, plain: 0.5 };
-// Edge widths up to which a cap counts as sharp, and from which as blurred
-const SHARP_EDGE = 1.6;
-const BLURRED_EDGE = 1.9;
-// Difference in the print that is certainly another cap
-const OTHER_PRINT = 4.4;
-// Print contrast below which a cap counts as plain
-const PLAIN_INK = 9;
+// Largest differences between two pictures of the same cap
+const LIMITS = { print: 0.5, area: 0.15, foreign: 0.09, rimHue: 28, hue: 60, size: 0.13 };
+// Caps of one brand can share all but one part. Light and shade alone leave this much agreement in every area.
+const FAIR_AREA = 0.55;
+// Rims differ in lightness when light falls on them from the side; only what goes beyond counts
+const RIM_SHADE = 25;
+const RIM_LIGHT = 24;
+// Print contrast below which a cap counts as plain, and below which its color must fit better: where there is hardly
+// any print, highlights in the same place can look like equal print
+const PLAIN_INK = 1.5;
+const FAINT_INK = 3;
+const FAINT_HUE = 25;
+// Plain caps offer nothing but their color, so it must fit well
+const PLAIN_LIMITS = { chroma: 3, lightness: 8 };
 // Caps with fewer pixels across than this can't be told apart with certainty
 const MIN_SIDE = 32;
 // How many times the limit is certainly another cap
-const CERTAINLY_DIFFERENT = 4;
+const CERTAINLY_DIFFERENT = 1.6;
 
 /**
  * Compare two caps
@@ -838,198 +813,36 @@ const CERTAINLY_DIFFERENT = 4;
  * @param {Object} b - Result of describeCap
  * @param {Object} [options]
  * @param {boolean} [options.samePhoto] - Whether both come from the same photo, so that colors are comparable
- * @returns {{result: string, score: number}} result: SAME, UNSURE or DIFFERENT; score: 1 for identical images down to
- *   0, at least 0.5 for SAME and below 0.25 for DIFFERENT
+ * @returns {{result: string, score: number, difference: number}} result: SAME, UNSURE or DIFFERENT; difference: 0 for
+ *   identical images, 1 at the limit of SAME; score: the same from 1 down to 0, at least 0.5 for SAME
  */
 export function compareCaps(a, b, { samePhoto = false } = {}) {
-    const plain = Math.min(a.ink, b.ink) < PLAIN_INK;
-    const limits = LIMITS[(samePhoto ? 'samePhoto' : 'otherPhoto') + (plain ? 'Plain' : '')];
-    const { chroma, lightness } = colorDifference(a, b);
-    const ink = Math.log((Math.max(a.ink, b.ink) + 1) / (Math.min(a.ink, b.ink) + 1)) / Math.log(limits.ink);
-    let difference = Math.max(chroma / limits.chroma, lightness / limits.lightness, ink);
-    if (difference < CERTAINLY_DIFFERENT) {
-        difference = Math.max(difference, rate(comparePrint(a, b), plain ? PRINT_LIMIT.plain : printLimit(a, b)));
+    let difference;
+    if (Math.max(a.ink, b.ink) < PLAIN_INK) {
+        const [p, q] = [a.color, b.color].map(toLab);
+        difference = Math.max(Math.hypot(p[1] - q[1], p[2] - q[2]) / PLAIN_LIMITS.chroma, Math.abs(p[0] - q[0]) / PLAIN_LIMITS.lightness);
+        // Without print, the light in another photo leaves nothing to rely on
+        if (!samePhoto) difference = Math.max(difference, 1.01);
+    } else {
+        const { agreement, weakest, foreign, rim, size } = overlay(a, b);
+        difference = Math.hypot(
+            (1 - agreement) / LIMITS.print, Math.max(0, FAIR_AREA - weakest) / LIMITS.area, foreign / LIMITS.foreign, size / LIMITS.size,
+            rim.hue / LIMITS.rimHue, Math.max(0, rim.light - RIM_SHADE) / RIM_LIGHT,
+            Math.hypot(a.hue[1] - b.hue[1], a.hue[2] - b.hue[2]) / (Math.min(a.ink, b.ink) < FAINT_INK ? FAINT_HUE : LIMITS.hue)
+        );
     }
     if (Math.min(a.side, b.side) < MIN_SIDE) difference = Math.max(difference, 1.01);
+    return { ...rateDifference(difference), difference };
+}
+
+/**
+ * What a difference means
+ * @param {number} difference - From compareCaps, or the average of several
+ * @returns {{result: string, score: number}} As for compareCaps
+ */
+export function rateDifference(difference) {
     return {
         result: difference <= 1 ? SAME : difference <= CERTAINLY_DIFFERENT ? UNSURE : DIFFERENT,
         score: 1 / (1 + difference)
     };
-}
-
-/** How much the print of two pictures of the same cap may differ, by the less sharp one */
-function printLimit(a, b) {
-    const { sharp, blurred } = PRINT_LIMIT;
-    const blur = (Math.max(a.edgeWidth, b.edgeWidth) - SHARP_EDGE) / (BLURRED_EDGE - SHARP_EDGE);
-    return sharp + (blurred - sharp) * Math.max(0, Math.min(1, blur));
-}
-
-/** A difference in the print on the scale of compareCaps: 1 at the limit, CERTAINLY_DIFFERENT at OTHER_PRINT */
-function rate(difference, limit) {
-    if (difference <= limit) return difference / limit;
-    return 1 + (CERTAINLY_DIFFERENT - 1) * (difference - limit) / (OTHER_PRINT - limit);
-}
-
-/** Lay two caps over each other and measure the difference in the print, see worstWindow */
-function comparePrint(a, b) {
-    const target = a.coarseStructure;
-    const starts = likelyStarts(a, b).map(start => {
-        const t = start.slice();
-        return { t, start, error: refine(target, b.coarse, b.coarseSlopes, COARSE, t, 5, SIMILARITY) };
-    }).sort((p, q) => p.error - q.error);
-    // Several starts can lead to the same alignment
-    const finalists = [];
-    for (const start of starts) {
-        const isNew = finalists.every(({ t }) => Math.hypot(t[0] - start.t[0], t[3] - start.t[3]) > 0.1);
-        if (isNew && finalists.length < FINALISTS) finalists.push(start);
-    }
-
-    let best = null;
-    for (const { t, start } of finalists) {
-        refine(target, b.coarse, b.coarseSlopes, COARSE, t, 3, AFFINE);
-        refine(structure(a, 0), b.blurred[0], b.fineSlopes, FINE, t, 2, AFFINE);
-        if (!isPlausible(t)) t.splice(0, 6, ...start);
-        const aligned = align(a, b, t);
-        if (!best || aligned.misfit < best.misfit) best = aligned;
-    }
-    const { t } = best;
-    const inverse = invert(t);
-    const [first, second] = [isPrint(a, b, t) ? withPrint(a) : a, isPrint(b, a, inverse) ? withPrint(b) : b];
-    return judge(first, second, first === a && second === b ? best : align(first, second, t));
-}
-
-/** The transform the other way round */
-function invert([a, b, x, c, d, y]) {
-    const det = a * d - b * c;
-    return [d / det, -b / det, (b * y - d * x) / det, -c / det, a / det, (c * x - a * y) / det];
-}
-
-/** Whether what looks like a reflection on a cap is print: then the other cap, laid over it by t, is bright there too */
-function isPrint(cap, other, t) {
-    if (!cap.glare) return false;
-    const { count, index, u, v } = discs[FINE];
-    const pixel = new Float32Array(CHANNELS);
-    let here = 0, there = 0, pixels = 0;
-    for (let i = 0; i < count; i++) {
-        if (!cap.glare[index[i]]) continue;
-        sample(other.fine, FINE, FINE / 2 * (1 + t[0] * u[i] + t[1] * v[i] + t[2]) - 0.5,
-            FINE / 2 * (1 + t[3] * u[i] + t[4] * v[i] + t[5]) - 0.5, pixel, 0);
-        const p = index[i] * CHANNELS;
-        here += Math.min(cap.fine[p], cap.fine[p + 1], cap.fine[p + 2]) - Math.min(...cap.color);
-        there += Math.min(...pixel) - Math.min(...other.color);
-        pixels++;
-    }
-    return there > here * 0.5;
-}
-
-/** The same cap, with the spot that looked like a reflection as print */
-function withPrint(cap) {
-    return cap.printed ??= { ...cap, blurred: [cap.fine], structure: undefined, glare: null };
-}
-
-/** Pixels of the disc that show the edge of the other cap, and those with a reflection on either cap */
-function outOfPlay(a, b, t) {
-    const { count, index, u, v } = discs[FINE];
-    const edge = new Uint8Array(count);
-    const glare = a.glare || b.glare ? new Uint8Array(count) : null;
-    for (let i = 0; i < count; i++) {
-        const x = t[0] * u[i] + t[1] * v[i] + t[2];
-        const y = t[3] * u[i] + t[4] * v[i] + t[5];
-        edge[i] = x * x + y * y > DISC * DISC ? 1 : 0;
-        if (!glare) continue;
-        const p = Math.floor((1 + y) * FINE / 2) * FINE + Math.floor((1 + x) * FINE / 2);
-        glare[i] = edge[i] || a.glare?.[index[i]] || b.glare?.[p] ? 1 : 0;
-    }
-    return { edge, glare };
-}
-
-/** Cap b laid over the pixels of cap a, without lighting */
-function lay(b, level, t) {
-    return removeLighting(warp(blurred(b, level), FINE, t, new Float32Array(fineCount * CHANNELS)), FINE);
-}
-
-function align(a, b, t) {
-    const { edge, glare } = outOfPlay(a, b, t);
-    const laid = lay(b, 0, t);
-    const noise = Math.hypot(BASE_NOISE, a.noise / 3, b.noise / 3);
-    return { t, edge, glare, laid, noise, misfit: misfit(structure(a, 0), laid, noise, glare ?? edge) };
-}
-
-/**
- * Look at an alignment in detail
- * @returns {number} Difference in the worst window, see worstWindow
- */
-function judge(a, b, { t, edge, glare, laid, noise }) {
-    let pair = [structure(a, 0), laid];
-    let smallest = misfit(...pair, noise, edge);
-    // The blur that makes them most alike, on whichever is sharper
-    for (let level = 1; level < EXTRA_BLUR.length; level++) {
-        const options = [[structure(a, level), laid], [structure(a, 0), lay(b, level, t)]];
-        const results = options.map(option => misfit(...option, noise, edge));
-        const k = results[0] < results[1] ? 0 : 1;
-        if (results[k] >= smallest) break;
-        pair = options[k];
-        smallest = results[k];
-    }
-    // In a photo taken at an angle, a cap is blurred more in one direction, which turns with the cap
-    const [first, second] = pair;
-    const options = [[first, matchBlur(first, second, glare ?? edge)], [matchBlur(second, first, glare ?? edge), second]];
-    const results = options.map(option => misfit(...option, noise, edge));
-    return worstWindow(...options[results[0] < results[1] ? 0 : 1], noise, glare ?? edge);
-}
-
-// The filter of matchBlur: pixel offsets it combines
-const TAPS = [[0, 0]];
-for (let y = -2; y <= 2; y++) {
-    for (let x = -2; x <= 2; x++) if ((x || y) && Math.abs(x) + Math.abs(y) <= 2) TAPS.push([x, y]);
-}
-// Position in the disc's pixel list per tap and pixel; outside the disc, the pixel itself is used
-const tapPixels = (() => {
-    const { index } = discs[FINE];
-    const place = new Int32Array(FINE * FINE).fill(-1);
-    index.forEach((p, i) => { place[p] = i; });
-    return TAPS.map(([x, y]) => Int32Array.from(index, (p, i) => place[p + y * FINE + x] < 0 ? i : place[p + y * FINE + x]));
-})();
-
-/**
- * Filter an image so that it is as sharp as another one in every direction. The filter spans only a few pixels:
- * enough for blur, but it can't turn one print into another.
- */
-function matchBlur(target, values, skip) {
-    const n = TAPS.length - 1; // The middle one follows from the others
-    const gain = contrast(target, values);
-    const m = new Float64Array(n * n);
-    const rhs = new Float64Array(n);
-    const tap = new Float64Array(n);
-    let power = 0;
-    for (let i = 0; i < fineCount; i += 2) {
-        if (skip[i]) continue;
-        for (let c = 0; c < CHANNELS; c++) {
-            const value = values[i * CHANNELS + c];
-            // Only differences to the neighbours: like blur, the filter keeps the level of an even area
-            for (let k = 0; k < n; k++) tap[k] = values[tapPixels[k + 1][i] * CHANNELS + c] - value;
-            const goal = target[i * CHANNELS + c] / gain[c] - value;
-            power += value * value;
-            for (let k = 0; k < n; k++) {
-                rhs[k] += tap[k] * goal;
-                for (let j = k; j < n; j++) m[k * n + j] += tap[k] * tap[j];
-            }
-        }
-    }
-    // Change as little as possible: without a clear gain the filter does nothing
-    for (let k = 0; k < n; k++) {
-        m[k * n + k] += power * FILTER_INERTIA + 1;
-        for (let j = 0; j < k; j++) m[k * n + j] = m[j * n + k];
-    }
-    const weights = solve(m, rhs, n);
-    if (!weights) return values;
-    const middle = weights.reduce((rest, weight) => rest - weight, 1);
-    const out = values.map(value => value * middle);
-    for (let k = 0; k < n; k++) {
-        for (let i = 0; i < fineCount; i++) {
-            const from = tapPixels[k + 1][i] * CHANNELS;
-            for (let c = 0; c < CHANNELS; c++) out[i * CHANNELS + c] += weights[k] * values[from + c];
-        }
-    }
-    return out;
 }
