@@ -4,9 +4,12 @@
 //   { "format": "beercap-library", "version": 1, "caps": [
 //       { "id", "name", "color": {r,g,b}, "quantity", "imageFile": "images/001-name.jpg", ... } ] }
 // imageFile takes the place of the cap's imageData. All other cap fields are copied as they are.
+// So a merged cap has its originals, with their pictures as data URLs, in the field "merged" (see capMerging.js).
+// Older versions of the app ignore that field but keep it.
 
 import { createZip, openZip, ZipError } from './zip.js';
 import { readImageFormat, dataUrlToBytes, bytesToDataUrl } from './imageFormat.js';
+import { capIds, repairMergeData, withoutKnown } from './capMerging.js';
 
 const FORMAT = 'beercap-library';
 const VERSION = 1;
@@ -14,7 +17,7 @@ const MB = 1024 * 1024;
 
 /** Largest file that can be imported, in bytes */
 export const MAX_FILE_SIZE = 256 * MB;
-const MAX_JSON_SIZE = 64 * MB;
+const MAX_JSON_SIZE = MAX_FILE_SIZE;
 const MAX_IMAGE_SIZE = 10 * MB;
 const MAX_IMAGE_SIDE = 4096;
 const MAX_CAPS = 10000;
@@ -78,6 +81,7 @@ export async function readLibraryFile(bytes) {
  * replace: the library becomes exactly what is in the file.
  * merge: caps are the same if their id is the same. Caps that are only in the file are added at the end;
  * caps already in the library stay exactly as they are, including their quantity.
+ * Caps that were merged into one count as well: they are not added a second time.
  * @param {Array} existing - Current library
  * @param {Array} incoming - Library from readLibraryFile
  * @param {'merge'|'replace'} mode
@@ -91,10 +95,10 @@ export function planImport(existing, incoming, mode) {
     }
     if (mode !== 'merge') throw new Error(`Unknown import mode: ${mode}`);
 
-    const existingIds = new Set(existing.map(cap => cap.id));
-    const incomingIds = new Set(incoming.map(cap => cap.id));
-    const added = incoming.filter(cap => !existingIds.has(cap.id));
-    const kept = existing.filter(cap => incomingIds.has(cap.id));
+    const existingIds = new Set(existing.flatMap(capIds));
+    const incomingIds = new Set(incoming.flatMap(capIds));
+    const added = incoming.map(cap => withoutKnown(cap, existingIds)).filter(Boolean);
+    const kept = existing.filter(cap => capIds(cap).some(id => incomingIds.has(id)));
     return { caps: [...existing, ...added], added, kept, removed: [] };
 }
 
@@ -184,7 +188,7 @@ function checkCaps(caps) {
         const isChannel = (value) => Number.isInteger(value) && value >= 0 && value <= 255;
         if (!isChannel(color?.r) || !isChannel(color.g) || !isChannel(color.b)) fail('its color is not valid');
 
-        const copy = { ...cap };
+        const copy = repairMergeData(cap, checkPicture);
         delete copy['__proto__']; // JSON can carry this as an ordinary field
         return copy;
     });
@@ -197,6 +201,16 @@ function checkImage(bytes, label) {
         throw new LibraryFileError(`The image of ${label} is larger than ${MAX_IMAGE_SIDE} pixels.`);
     }
     return { bytes, format };
+}
+
+/** Data URL of a merged original, built from its checked bytes; null if it is damaged */
+function checkPicture(dataUrl) {
+    try {
+        const { bytes, format } = checkImage(dataUrlToBytes(dataUrl), 'a merged cap');
+        return bytesToDataUrl(bytes, format.mime);
+    } catch {
+        return null;
+    }
 }
 
 // The data URL is always built from the checked bytes, never copied from the file

@@ -675,6 +675,266 @@ h4 {
   background: rgba(248, 81, 73, 0.1);
 }
 
+/* Merging and splitting caps */
+.merge-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.merge-bar.hidden,
+.undo-bar.hidden {
+  display: none;
+}
+
+.merge-bar p {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.beercap-select,
+.cap-tile input,
+.separate-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--accent-primary);
+}
+
+.beercap-list.selecting .beercap-item {
+  cursor: pointer;
+}
+
+.beercap-list.selecting .beercap-item:has(.beercap-select:checked) {
+  background: rgba(240, 136, 62, 0.12);
+}
+
+.beercap-list.selecting :is(.qty-btn, .delete-btn) {
+  display: none;
+}
+
+.beercap-list.selecting .qty-input {
+  appearance: textfield;
+  border-color: transparent;
+  background: transparent;
+}
+
+.beercap-list.selecting :is(.beercap-name, .merged-badge) {
+  pointer-events: none;
+}
+
+.merged-badge {
+  font-family: var(--font-main);
+  font-size: 0.7rem;
+  line-height: 1;
+  padding: 0.3rem 0.5rem;
+  color: var(--accent-primary);
+  background: transparent;
+  border: 1px solid var(--accent-secondary);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.merged-badge:hover {
+  background: rgba(240, 136, 62, 0.15);
+}
+
+.merge-text {
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.merge-text.problem {
+  color: var(--danger);
+}
+
+.cap-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.cap-tile {
+  position: relative;
+  min-width: 0;
+  border: 2px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.cap-tile:has([type="radio"]:checked) {
+  border-color: var(--accent-primary);
+}
+
+.cap-tile.left-out {
+  opacity: 0.45;
+}
+
+.cap-tile label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.cap-tile img {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.cap-tile [type="radio"] {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+}
+
+.cap-tile .cap-tile-include {
+  flex-direction: row;
+  justify-content: center;
+  border-top: 1px solid var(--border-color);
+}
+
+.cap-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cap-tile-count {
+  color: var(--text-secondary);
+}
+
+.separate-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.85rem;
+}
+
+.separate-row label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.separate-row .qty-input {
+  width: 72px;
+}
+
+.separate-row .qty-input[readonly] {
+  appearance: textfield;
+  border-color: transparent;
+  background: transparent;
+}
+
+.separate-row + .merge-text,
+.separate-row + .form-group {
+  margin-top: 1rem;
+}
+
+.duplicate-group {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.duplicate-group .cap-tiles {
+  margin-bottom: 0.75rem;
+}
+
+.duplicate-group h4 {
+  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.duplicate-group h4.unsure {
+  color: var(--warning);
+}
+
+.duplicate-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.undo-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  font-size: 0.85rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+}
+
+#undo-text {
+  overflow-wrap: anywhere;
+}
+
+.modal-footer .undo-bar {
+  position: static;
+  width: auto;
+  margin-right: auto;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  transform: none;
+}
+
+/* On a phone there is no room for the quantity next to the name */
+@media (max-width: 480px) {
+  .beercap-list:not(.selecting) .beercap-item {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .beercap-list:not(.selecting) .beercap-info {
+    flex-basis: calc(100% - 120px);
+  }
+
+  .beercap-list:not(.selecting) .beercap-quantity {
+    order: 1;
+    margin-left: calc(48px + 0.75rem);
+  }
+
+  .beercap-list .delete-btn {
+    margin-left: 0;
+  }
+
+  .beercap-list.selecting .beercap-item {
+    gap: 0.5rem;
+  }
+
+  .beercap-list.selecting .qty-input {
+    width: 36px;
+  }
+}
+
 /* Target Image Upload */
 .upload-area {
   border: 2px dashed var(--border-color);

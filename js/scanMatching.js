@@ -3,6 +3,7 @@
 import { describeCap, summarizeCap, SAME, UNSURE } from './capMatcher.js';
 import { createBreather, matchLibrary } from './capGrouping.js';
 import { BEERCAP_MAX_SIZE } from './colorUtils.js';
+import { picturesOf } from './capMerging.js';
 
 // Prepared library images from the last scan: image data URL -> result of summarizeCap, null if it can't be read
 let prepared = new Map();
@@ -28,22 +29,32 @@ async function summarizeImage(imageData) {
 }
 
 /**
- * Find the groups of a scan in the library
+ * Prepare library images for comparing. The results are kept for the next call.
+ * @param {Array<string>} images - Data URLs of all library images
+ * @returns {Promise<Map<string, Object|null>>} Result of summarizeCap by data URL, null if an image can't be read
+ */
+export async function prepareImages(images) {
+    const breathe = createBreather();
+    const next = new Map();
+    for (const image of images) {
+        if (!image || next.has(image)) continue;
+        await breathe();
+        next.set(image, prepared.get(image) ?? await summarizeImage(image));
+    }
+    prepared = next;
+    return next;
+}
+
+/**
+ * Find the groups of a scan in the library. A merged cap is found by any of its pictures.
  * @param {Array<{id: string, descriptions: Array}>} clusters - Groups with results of describeCap, best first
  * @param {Array<{id: string, imageData: string}>} beercaps - The library
  * @returns {Promise<Map<string, {capId: string, sure: boolean}>>} By cluster id; new caps are left out
  */
 export async function findInLibrary(clusters, beercaps) {
-    const breathe = createBreather();
-    const next = new Map();
-    for (const { imageData } of beercaps) {
-        if (!imageData || next.has(imageData)) continue;
-        await breathe();
-        next.set(imageData, prepared.get(imageData) ?? await summarizeImage(imageData));
-    }
-    prepared = next;
-
-    const library = beercaps.map(({ id, imageData }) => ({ id, summary: next.get(imageData) })).filter(cap => cap.summary);
+    const pictures = beercaps.flatMap(cap => picturesOf(cap).map(image => ({ id: cap.id, image })));
+    const summaries = await prepareImages(pictures.map(({ image }) => image));
+    const library = pictures.map(({ id, image }) => ({ id, summary: summaries.get(image) })).filter(cap => cap.summary);
     const matches = await matchLibrary(clusters.map(cluster => cluster.descriptions), library);
     const found = new Map();
     matches.forEach((match, i) => {

@@ -129,7 +129,7 @@ export async function whenSaved() {
 
 /**
  * Save all beercaps to storage
- * @param {Array} beercaps - Array of beercap objects
+ * @param {Array|function(Array): Array} beercaps - Array of beercap objects, or a function as for replaceBeercaps
  */
 export function saveBeercaps(beercaps) {
     store.change({ type: 'replace', caps: beercaps });

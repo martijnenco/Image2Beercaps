@@ -18,6 +18,8 @@ import { setupScanWindow } from './scanWindow.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
 import { setupLibraryTransfer } from './libraryTransferUi.js';
+import { setupLibraryMerge } from './libraryMergeUi.js';
+import { originalsOf, isMerged } from './capMerging.js';
 
 // Application state
 let targetImage = null;
@@ -29,6 +31,8 @@ let focusArea = null; // Important area on the target image
 let printPlan = null; // Print settings of the finished mosaic
 let imageRanking = null; // Several images sorted by how well they work
 let targetImageUploads = 0;
+let mosaicBeercaps = []; // Library when the mosaic was made
+let libraryMerge = null;
 
 // DOM Elements
 const beercapList = document.getElementById('beercap-list');
@@ -124,6 +128,13 @@ function setupEventListeners() {
     updateGridInfo();
   });
 
+  libraryMerge = setupLibraryMerge(() => {
+    loadBeercapLibrary();
+    updateTotalCaps();
+    updateGridInfo();
+  });
+  libraryMerge.update();
+
   // Scan beercaps
   setupScanModal();
 
@@ -208,6 +219,11 @@ function refreshLibraryLater() {
 }
 
 function renderBeercapList(beercaps) {
+  renderBeercapItems(beercaps);
+  libraryMerge?.update();
+}
+
+function renderBeercapItems(beercaps) {
   if (beercaps.length === 0) {
     beercapList.innerHTML = `
             <div class="empty-library">
@@ -226,6 +242,7 @@ function renderBeercapList(beercaps) {
                 <div class="beercap-details">
                     <span class="beercap-color" style="background-color: ${rgbToHex(beercap.color)}"></span>
                     <span class="beercap-hex">${rgbToHex(beercap.color)}</span>
+                    ${isMerged(beercap) ? `<button class="merged-badge" data-id="${escapeHtml(beercap.id)}" title="Show or separate the merged caps">${originalsOf(beercap).length} merged</button>` : ''}
                 </div>
             </div>
             <div class="beercap-quantity">
@@ -310,7 +327,9 @@ function adjustQuantity(id, delta) {
 }
 
 function handleDeleteBeercap(id) {
-  if (confirm('Delete this beercap from your library?')) {
+  const beercap = getBeercaps().find(b => b.id === id);
+  const merged = beercap && isMerged(beercap) ? ` It is made of ${originalsOf(beercap).length} merged caps; all of them are deleted.` : '';
+  if (confirm(`Delete this beercap from your library?${merged}`)) {
     deleteBeercap(id);
     loadBeercapLibrary();
     updateTotalCaps();
@@ -538,6 +557,7 @@ async function handleGenerateMosaic() {
       const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress, matching.options);
       currentMosaic = result;
       beercapCodes = createBeercapCodes(beercaps);
+      mosaicBeercaps = beercaps;
 
       renderVisualPreview(result.grid, dimensions);
       renderReferenceGrid(result.grid, beercapCodes, dimensions);
@@ -805,7 +825,10 @@ function handleDownloadPng() {
 function handleDownloadCsv() {
   if (!currentMosaic || !beercapCodes) return;
 
-  const csv = mosaicToCSV(currentMosaic.grid, beercapCodes, getBeercaps());
+  // The caps the mosaic was made with, also if some were merged or separated since
+  const current = new Map(getBeercaps().map(b => [b.id, b]));
+  const beercaps = mosaicBeercaps.map(b => current.get(b.id) ?? b);
+  const csv = mosaicToCSV(currentMosaic.grid, beercapCodes, beercaps);
 
   // The byte order mark makes Excel read the file as UTF-8
   const blob = new Blob(['\uFEFF', csv], { type: 'text/csv' });

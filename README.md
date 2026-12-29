@@ -36,6 +36,7 @@
 - **Reference Grid** — Coded grid (A, B, C...) with legend for easy assembly
 - **Export Options** — Download as PNG or CSV for reference
 - **Offline Ready** — Everything runs in your browser, no server needed
+- **Merge & Split Caps** — Merge entries that are the same cap, separate them again, and find duplicates by their artwork
 - **Library Backup** — Export your cap library as a zip and import it again, in this or another browser
 - **Persistent Storage** — Your beercap library, target image, and settings are saved automatically
 
@@ -102,9 +103,16 @@ Before adding the caps you can correct the result:
 - Photos taken at an angle are fine: tilted caps are straightened. Straight from above still gives the sharpest images
 - Any photo resolution works; the cap size is found automatically. If caps are missed, open the photo and set it with the **Cap size** slider
 
+**Merge and split caps**  
+**Merge / Split** above the list lets you select caps:
+- **Merge** makes one entry of several. Quantities are added, and you choose the picture and name. The original caps are kept with it, and scans recognise all of their pictures.
+- Click **2 merged** on an entry to separate all or some of its caps again. If the quantity changed since, the cap whose picture is shown gets the difference; you can correct the numbers before you separate.
+- **Split** takes a number of caps off an entry that was never merged.
+- **Find duplicates** shows caps with equal artwork side by side. What you mark as **Not the same** is not shown again.
+
 **Back up or move your library**  
 **Export** saves a zip with `library.json` and an `images` folder. **Import** reads that zip again, also after you unpacked and re-zipped it, and asks what to do:
-- **Merge** adds the caps you don't have yet. Caps you already have (same id) stay as they are, including their quantity.
+- **Merge** adds the caps you don't have yet. Caps you already have (same id) stay as they are, including their quantity. Caps that you merged into another one count as well.
 - **Replace** removes your current library and uses the one from the file.
 
 ### 2. Upload Target Image
@@ -271,6 +279,7 @@ image2beercaps/
 │   ├── capGeometry.js       # Circle math for the scanner
 │   ├── capGrouping.js       # Groups equal caps and finds them in the library
 │   ├── capMatcher.js        # Compares the artwork of two caps
+│   ├── capMerging.js        # Merges, separates and splits library caps
 │   ├── capOutlines.js       # Fits camera angle and cap outlines to a photo
 │   ├── capRotation.js       # Loads cap images for rotation, and its setting
 │   ├── colorTones.js        # Makes shapes that differ only in hue lighter or darker
@@ -288,6 +297,8 @@ image2beercaps/
 │   ├── imageRanking.js      # Sorts several images by how well they work as a mosaic
 │   ├── imageSampling.js     # Target color under each cap
 │   ├── legibility.js        # "Readable picture" costs and tone mapping
+│   ├── libraryDuplicates.js # Finds equal caps in the library
+│   ├── libraryMergeUi.js    # Merge, Separate, Split and Find Duplicates windows
 │   ├── libraryStore.js      # Library in memory, changes saved in order
 │   ├── libraryTransfer.js   # Library <-> zip or JSON file, with all checks
 │   ├── libraryTransferUi.js # Export and Import buttons
