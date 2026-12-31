@@ -3,11 +3,27 @@
 
 import { cellInImage, mapToImage } from './geometry.js';
 
-// How much more a cell in the box counts. Kept low so that the rest stays recognizable.
-export const FOCUS_WEIGHT = 3;
+// How much more a cell counts at most. In the middle of a box about 3 is left of it, as the weight
+// falls off from there. Kept low so that the rest stays recognizable.
+export const FOCUS_WEIGHT = 4;
+
+// How far the weight falls off across the sides of the box, as a share of its width or height.
+// There are only so many good caps, and even a slightly higher weight wins them. So wherever the
+// weights change quickly there is a visible line, also if that is not at the side itself.
+const SOFTNESS = 0.25;
 
 // Boxes smaller than this share of the image's width or height are taken for a stray click
 const MIN_SIZE = 0.03;
+
+/**
+ * Smooth step along one axis: near 1 between two sides, 0.5 on them, falling to 0 outside.
+ * A side on the border of the image (0 or 1) has no outside, so there is no step there.
+ */
+function softRange(value, from, to, softness) {
+    const rise = from > 0 ? 1 / (1 + Math.exp((from - value) / softness)) : 1;
+    const fall = to < 1 ? 1 / (1 + Math.exp((value - to) / softness)) : 1;
+    return rise * fall;
+}
 
 /**
  * Weight per cell for createPictureScore
@@ -16,15 +32,18 @@ const MIN_SIZE = 0.03;
  * @param {Object} gridDimensions - Grid dimensions {width, height, layout, offset}
  * @param {number} imageWidth - Image width in pixels
  * @param {number} imageHeight - Image height in pixels
- * @returns {Float64Array} FOCUS_WEIGHT for cells with their centre in the box, 1 for the others
+ * @returns {Float64Array} Highest in the middle of the box, falling smoothly to 1 far outside
  */
 export function focusImportance(box, { width: cols, height: rows, layout, offset }, imageWidth, imageHeight) {
     const mapping = mapToImage({ cols, rows, layout }, imageWidth, imageHeight, offset);
+    // At least one cap, so that a very thin box is soft too
+    const softX = Math.max(SOFTNESS * (box.right - box.left), mapping.scale / imageWidth);
+    const softY = Math.max(SOFTNESS * (box.bottom - box.top), mapping.scale / imageHeight);
     return Float64Array.from({ length: cols * rows }, (_, i) => {
         const centre = cellInImage(mapping, Math.floor(i / cols), i % cols);
-        const x = centre.x / imageWidth;
-        const y = centre.y / imageHeight;
-        return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? FOCUS_WEIGHT : 1;
+        const inside = softRange(centre.x / imageWidth, box.left, box.right, softX) *
+            softRange(centre.y / imageHeight, box.top, box.bottom, softY);
+        return 1 + (FOCUS_WEIGHT - 1) * inside;
     });
 }
 
@@ -112,7 +131,10 @@ export function setupFocusArea() {
         button.disabled = false;
         reset();
     });
-    new ResizeObserver(placeLayer).observe(image);
+    // The image can also move without changing its size, when the area around it gets wider
+    const observer = new ResizeObserver(placeLayer);
+    observer.observe(image);
+    observer.observe(image.parentElement);
 
     return { getBox: () => drawing ? null : box };
 }

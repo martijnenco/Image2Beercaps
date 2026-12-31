@@ -177,7 +177,7 @@ With rotated caps, a share of the difference between the cap's artwork at its be
 
 This keeps shapes visible when most of your caps are the same: that cap no longer fills both a shape and its background.
 
-**Seen from** sets how much these parts count: close up, similar caps go next to each other; from a few meters away, light and dark caps are mixed to give better tones. Cells in the important area count three times as much as the others.
+**Seen from** sets how much these parts count: close up, similar caps go next to each other; from a few meters away, light and dark caps are mixed to give better tones. Cells in the important area count more than the others: about three times as much in its middle, fading out smoothly across its border.
 
 The solver adds cells one at a time. Each new cell takes the cheapest chain of moves (it takes cap type A, a cell on A moves to B, and so on) that ends at a type with a cap to spare. Identical caps are handled together as one type, so large quantities of the same cap add little work.
 
@@ -275,6 +275,7 @@ image2beercaps/
 │   ├── gpuSolver.js         # Old WebGPU solver (unused)
 │   ├── gridGenerator.js     # Mosaic generation
 │   ├── imageFormat.js       # Image type and size from file contents
+│   ├── imageRanking.js      # Sorts several images by how well they work as a mosaic
 │   ├── imageSampling.js     # Target color under each cap
 │   ├── legibility.js        # "Readable picture" costs and tone mapping
 │   ├── libraryStore.js      # Library in memory, changes saved in order
@@ -285,6 +286,10 @@ image2beercaps/
 │   ├── orientation.js       # Best angle of a cap in a cell
 │   ├── pictureScore.js      # Score of a whole mosaic for "Readable picture"
 │   ├── pictureSearch.js     # Improves that score by swapping caps
+│   ├── printLayout.js       # Splits the mosaic into pages
+│   ├── printPages.js        # Draws the pages to print
+│   ├── printPlan.js         # "Print Template" settings and printing
+│   ├── recognizability.js   # How recognizable a mosaic is from a distance
 │   ├── rotationSolver.js    # Places and turns caps together
 │   ├── scanMatching.js      # Library matches in the scan results
 │   ├── scanner.js           # Beercap photo detection & clustering

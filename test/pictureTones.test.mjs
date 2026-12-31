@@ -125,11 +125,37 @@ test('close up gives calmer areas than from a distance', async () => {
 test('the important area maps to the cells under it', () => {
     // 4 x 2 square cells, exactly filling a 400 x 200 image
     const size = { width: 4, height: 2, layout: 'square' };
-    const right = focusImportance({ left: 0.5, top: 0, right: 1, bottom: 0.5 }, size, 400, 200);
-    assert.deepEqual([...right], [1, 1, FOCUS_WEIGHT, FOCUS_WEIGHT, 1, 1, 1, 1]);
+    const isMarked = weights => [...weights].map(weight => weight > (1 + FOCUS_WEIGHT) / 2);
+    const right = focusImportance({ left: 0.5, top: 0, right: 1, bottom: 1 }, size, 400, 200);
+    assert.deepEqual(isMarked(right), [false, false, true, true, false, false, true, true]);
     // Centred on a wider image: the grid only covers the middle 400 of 800 pixels
     const wide = focusImportance({ left: 0, top: 0, right: 0.5, bottom: 1 }, size, 800, 200);
-    assert.deepEqual([...wide], [FOCUS_WEIGHT, FOCUS_WEIGHT, 1, 1, FOCUS_WEIGHT, FOCUS_WEIGHT, 1, 1]);
+    assert.deepEqual(isMarked(wide), [true, true, false, false, true, true, false, false]);
+});
+
+test('the important area fades out without a step', () => {
+    const size = { width: 40, height: 40, layout: 'square' };
+    const importance = box => focusImportance(box, size, 400, 400);
+    const across = (weights, row) => [...weights.slice(row * 40, (row + 1) * 40)];
+    const largestStep = values => Math.max(...values.slice(1).map((value, i) => Math.abs(value - values[i])));
+
+    const middle = importance({ left: 0.3, top: 0.3, right: 0.7, bottom: 0.7 });
+    const row = across(middle, 20);
+    assert.ok(largestStep(row) < 0.1 * FOCUS_WEIGHT, `${largestStep(row)}`);
+    assert.ok(row[20] > 2.5 && row[0] < 1.2, `${row[20]} and ${row[0]}`);
+    for (let x = 1; x <= 19; x++) assert.ok(row[x] > row[x - 1]);
+
+    // Thinner than a cap
+    const line = importance({ left: 0, top: 0.5, right: 1, bottom: 0.51 });
+    const down = Array.from({ length: 40 }, (_, y) => line[y * 40]);
+    assert.ok(Math.max(...down) > 1.3 && largestStep(down) < 0.1 * FOCUS_WEIGHT, `${down}`);
+
+    // Nothing to fade to beyond the border of the image
+    const half = across(importance({ left: 0, top: 0, right: 0.5, bottom: 1 }), 0);
+    assert.ok(half[0] > 0.9 * FOCUS_WEIGHT);
+    for (let x = 1; x < 40; x++) assert.ok(half[x] < half[x - 1]);
+    const all = importance({ left: 0, top: 0, right: 1, bottom: 1 });
+    assert.ok(all.every(weight => weight === FOCUS_WEIGHT));
 });
 
 test('the important area gets the better caps, the rest stays recognizable', async () => {
