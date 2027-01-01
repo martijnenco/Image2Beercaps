@@ -5,7 +5,7 @@ import { capImageSize } from './colorUtils.js';
 import { detectCaps } from './capDetector.js';
 import { fitWithin, scaleCircles } from './capGeometry.js';
 import { describeCap } from './capMatcher.js';
-import { createBreather, groupCaps } from './capGrouping.js';
+import { createBreather, groupCaps, mostTypical } from './capGrouping.js';
 import { straightenTransform } from './tableCamera.js';
 
 /** Side of the square cap images cut from a scan, in px */
@@ -348,19 +348,18 @@ export async function clusterCaps(caps) {
     for (const cap of caps) {
         await breathe();
         const { width, height } = cap.image;
-        described.push({ cap, description: describeCap(cap.image.getContext('2d').getImageData(0, 0, width, height)) });
+        described.push(describeCap(cap.image.getContext('2d').getImageData(0, 0, width, height)));
     }
-    // Caps with a reflection come last, so that they don't end up as the picture of a group
-    described.sort((a, b) => Boolean(a.description.glare) - Boolean(b.description.glare));
 
-    const groups = await groupCaps(described.map(({ description }) => description));
+    const groups = await groupCaps(described);
     return groups.map(group => {
-        const members = group.map(i => described[i].cap);
+        const best = mostTypical(described, group);
+        const order = [best, ...group.filter(i => i !== best)];
         return {
-            representative: members[0],
-            members,
-            color: computeAverageColor(members[0].image),
-            descriptions: group.map(i => described[i].description)
+            representative: caps[best],
+            members: order.map(i => caps[i]),
+            color: computeAverageColor(caps[best].image),
+            descriptions: order.map(i => described[i])
         };
     });
 }
