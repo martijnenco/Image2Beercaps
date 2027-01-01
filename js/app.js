@@ -1,6 +1,6 @@
 // Main application logic
 
-import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount, initStorage, whenSaved, getTargetImage, saveTargetImage, clearTargetImage, getLayout, saveLayout } from './storage.js';
+import { getBeercaps, saveBeercaps, addBeercap, updateBeercap, deleteBeercap, generateId, getTotalBeercapCount, initStorage, getTargetImage, saveTargetImage, clearTargetImage, getLayout, saveLayout } from './storage.js';
 import { extractAverageColor, rgbToHex, getContrastColor } from './colorUtils.js';
 import { generateMosaic, generateMosaicOptimized, createBeercapCodes, generateLegend } from './gridGenerator.js';
 import { cellCentre, mosaicSize } from './geometry.js';
@@ -9,17 +9,17 @@ import { setupTargetSize } from './targetSizeControl.js';
 import { setupFocusArea } from './focusArea.js';
 import { setupImageRanking } from './imageRanking.js';
 import { initMatchingMode, getMatching } from './matchingMode.js';
-import { startCamera, stopCamera, scanImage, drawScanPreview } from './scanner.js';
 import { centreSquare } from './orientation.js';
 import { setupRotationSetting, isRotationEnabled } from './capRotation.js';
-import { chosenCapId, createMatchRow, findInLibrary } from './scanMatching.js';
 import { markTurnedCaps, addLegendPictures } from './angleMarks.js';
 import { mosaicToCSV } from './csvExport.js';
 import { setupPrintPlan } from './printPlan.js';
+import { setupScanWindow } from './scanWindow.js';
 import { createCropper } from './cropperUI.js';
 import { escapeHtml } from './escapeHtml.js';
 import { setupLibraryTransfer } from './libraryTransferUi.js';
-import { median, radiusToSlider, sliderToRadius } from './capGeometry.js';
+import { setupLibraryMerge } from './libraryMergeUi.js';
+import { originalsOf, isMerged } from './capMerging.js';
 
 // Application state
 let targetImage = null;
@@ -31,6 +31,8 @@ let focusArea = null; // Important area on the target image
 let printPlan = null; // Print settings of the finished mosaic
 let imageRanking = null; // Several images sorted by how well they work
 let targetImageUploads = 0;
+let mosaicBeercaps = []; // Library when the mosaic was made
+let libraryMerge = null;
 
 // DOM Elements
 const beercapList = document.getElementById('beercap-list');
@@ -126,8 +128,14 @@ function setupEventListeners() {
     updateGridInfo();
   });
 
+  libraryMerge = setupLibraryMerge(() => {
+    loadBeercapLibrary();
+    updateTotalCaps();
+    updateGridInfo();
+  });
+  libraryMerge.update();
+
   // Scan beercaps
-  document.getElementById('scan-beercaps-btn').addEventListener('click', openScanModal);
   setupScanModal();
 
   // Close modal on backdrop click
@@ -211,6 +219,11 @@ function refreshLibraryLater() {
 }
 
 function renderBeercapList(beercaps) {
+  renderBeercapItems(beercaps);
+  libraryMerge?.update();
+}
+
+function renderBeercapItems(beercaps) {
   if (beercaps.length === 0) {
     beercapList.innerHTML = `
             <div class="empty-library">
@@ -229,6 +242,7 @@ function renderBeercapList(beercaps) {
                 <div class="beercap-details">
                     <span class="beercap-color" style="background-color: ${rgbToHex(beercap.color)}"></span>
                     <span class="beercap-hex">${rgbToHex(beercap.color)}</span>
+                    ${isMerged(beercap) ? `<button class="merged-badge" data-id="${escapeHtml(beercap.id)}" title="Show or separate the merged caps">${originalsOf(beercap).length} merged</button>` : ''}
                 </div>
             </div>
             <div class="beercap-quantity">
@@ -313,7 +327,9 @@ function adjustQuantity(id, delta) {
 }
 
 function handleDeleteBeercap(id) {
-  if (confirm('Delete this beercap from your library?')) {
+  const beercap = getBeercaps().find(b => b.id === id);
+  const merged = beercap && isMerged(beercap) ? ` It is made of ${originalsOf(beercap).length} merged caps; all of them are deleted.` : '';
+  if (confirm(`Delete this beercap from your library?${merged}`)) {
     deleteBeercap(id);
     loadBeercapLibrary();
     updateTotalCaps();
@@ -541,6 +557,7 @@ async function handleGenerateMosaic() {
       const result = await generateMosaicOptimized(targetImage, beercaps, dimensions, updateProgress, matching.options);
       currentMosaic = result;
       beercapCodes = createBeercapCodes(beercaps);
+      mosaicBeercaps = beercaps;
 
       renderVisualPreview(result.grid, dimensions);
       renderReferenceGrid(result.grid, beercapCodes, dimensions);
@@ -808,7 +825,10 @@ function handleDownloadPng() {
 function handleDownloadCsv() {
   if (!currentMosaic || !beercapCodes) return;
 
-  const csv = mosaicToCSV(currentMosaic.grid, beercapCodes, getBeercaps());
+  // The caps the mosaic was made with, also if some were merged or separated since
+  const current = new Map(getBeercaps().map(b => [b.id, b]));
+  const beercaps = mosaicBeercaps.map(b => current.get(b.id) ?? b);
+  const csv = mosaicToCSV(currentMosaic.grid, beercapCodes, beercaps);
 
   // The byte order mark makes Excel read the file as UTF-8
   const blob = new Blob(['\uFEFF', csv], { type: 'text/csv' });
@@ -823,329 +843,13 @@ function handleDownloadCsv() {
 // SCAN MODAL FUNCTIONALITY
 // ============================================
 
-let scanStream = null;
-let scanResults = null;
-let scanRun = 0; // Goes up when a scan starts or is dropped, so late results are ignored
-
 function setupScanModal() {
-  const modal = document.getElementById('scan-modal');
-  const closeBtn = document.getElementById('scan-modal-close');
-  const photoBtn = document.getElementById('scan-photo-btn');
-  const cameraBtn = document.getElementById('scan-camera-btn');
-  const photoInput = document.getElementById('scan-photo-input');
-  const captureBtn = document.getElementById('scan-capture-btn');
-  const resetBtn = document.getElementById('scan-reset-btn');
-  const addBtn = document.getElementById('scan-add-btn');
-
-  // Close modal
-  closeBtn.addEventListener('click', closeScanModal);
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) closeScanModal();
+  const openScanWindow = setupScanWindow(() => {
+    loadBeercapLibrary();
+    updateTotalCaps();
+    updateGridInfo();
   });
-
-  // Toggle between photo and camera
-  photoBtn.addEventListener('click', () => {
-    photoBtn.classList.add('active');
-    cameraBtn.classList.remove('active');
-    document.getElementById('scan-photo-area').classList.remove('hidden');
-    document.getElementById('scan-camera-area').classList.add('hidden');
-    stopScanCamera();
-  });
-
-  cameraBtn.addEventListener('click', async () => {
-    cameraBtn.classList.add('active');
-    photoBtn.classList.remove('active');
-    document.getElementById('scan-photo-area').classList.add('hidden');
-    document.getElementById('scan-camera-area').classList.remove('hidden');
-    await startScanCamera();
-  });
-
-  // Photo upload
-  photoInput.addEventListener('change', handleScanPhotoUpload);
-
-  // Camera capture
-  captureBtn.addEventListener('click', handleCameraCapture);
-
-  // Reset
-  resetBtn.addEventListener('click', resetScanModal);
-
-  // Add to library
-  addBtn.addEventListener('click', addScannedCapsToLibrary);
-
-  // Cap size: show the chosen size while dragging, detect again on release
-  const sizeSlider = document.getElementById('scan-size-slider');
-  const chosenRadius = () => {
-    const { width, height } = scanResults.sourceCanvas;
-    return sliderToRadius(Number(sizeSlider.value), width, height);
-  };
-  sizeSlider.addEventListener('input', () => {
-    if (scanResults) drawScanPreview(document.getElementById('scan-canvas'), scanResults, chosenRadius());
-  });
-  sizeSlider.addEventListener('change', () => {
-    if (scanResults) processScanImage(scanResults.sourceCanvas, chosenRadius());
-  });
-}
-
-function openScanModal() {
-  const modal = document.getElementById('scan-modal');
-  modal.classList.add('active');
-  resetScanModal();
-}
-
-function closeScanModal() {
-  const modal = document.getElementById('scan-modal');
-  modal.classList.remove('active');
-  stopScanCamera();
-  scanResults = null;
-  scanRun++;
-}
-
-async function startScanCamera() {
-  const video = document.getElementById('scan-video');
-  try {
-    scanStream = await startCamera(video);
-  } catch (error) {
-    alert('Could not access camera. Please check permissions.');
-  }
-}
-
-function stopScanCamera() {
-  if (scanStream) {
-    const video = document.getElementById('scan-video');
-    stopCamera(video);
-    scanStream = null;
-  }
-}
-
-async function handleScanPhotoUpload(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  const img = new Image();
-  img.onload = async () => {
-    await processScanImage(img);
-    URL.revokeObjectURL(img.src);
-  };
-  img.onerror = () => {
-    URL.revokeObjectURL(img.src);
-    event.target.value = '';
-    alert('Could not open this photo. Try a JPEG or PNG.');
-  };
-  img.src = URL.createObjectURL(file);
-}
-
-async function handleCameraCapture() {
-  const video = document.getElementById('scan-video');
-  if (!video.srcObject) return;
-
-  // Create canvas from video frame
-  const canvas = document.createElement('canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(video, 0, 0);
-
-  // Stop camera
-  stopScanCamera();
-
-  // Process the captured image
-  await processScanImage(canvas);
-}
-
-async function processScanImage(imageSource, capRadius = null) {
-  const run = ++scanRun;
-  const progressDiv = document.getElementById('scan-progress');
-  const progressFill = document.getElementById('scan-progress-fill');
-  const progressText = document.getElementById('scan-progress-text');
-  const previewArea = document.getElementById('scan-preview-area');
-  const previewCanvas = document.getElementById('scan-canvas');
-  const photoArea = document.getElementById('scan-photo-area');
-  const cameraArea = document.getElementById('scan-camera-area');
-  const sizeSlider = document.getElementById('scan-size-slider');
-
-  // Show progress
-  progressDiv.classList.remove('hidden');
-  photoArea.classList.add('hidden');
-  cameraArea.classList.add('hidden');
-  sizeSlider.disabled = true;
-
-  const updateProgress = (message, percent) => {
-    if (run !== scanRun) return;
-    progressFill.style.width = `${percent}%`;
-    progressText.textContent = message;
-  };
-
-  try {
-    // Scan the image
-    const results = await scanImage(imageSource, { capRadius }, updateProgress);
-    if (run !== scanRun) return;
-    updateProgress('Comparing with your library...', 100);
-    const beercaps = getBeercaps();
-    const matches = await findInLibrary(results.clusters, beercaps);
-    if (run !== scanRun) return;
-    scanResults = results;
-
-    // Show preview with detections
-    drawScanPreview(previewCanvas, scanResults);
-
-    const { sourceCanvas, circles } = scanResults;
-    if (circles.length > 0 && !capRadius) {
-      const radius = median(circles.map(circle => circle.radius));
-      sizeSlider.value = radiusToSlider(radius, sourceCanvas.width, sourceCanvas.height);
-    }
-
-    // Update UI
-    document.getElementById('scan-circle-count').textContent = scanResults.circles.length;
-    previewArea.classList.remove('hidden');
-    progressDiv.classList.add('hidden');
-
-    // Show clusters
-    displayScanClusters(scanResults.clusters, matches, beercaps);
-
-  } catch (error) {
-    if (run !== scanRun) return;
-    console.error('Scan error:', error);
-    progressText.textContent = 'Error: ' + error.message;
-    progressDiv.classList.add('hidden');
-    photoArea.classList.remove('hidden');
-  } finally {
-    if (run === scanRun) sizeSlider.disabled = false;
-  }
-}
-
-function displayScanClusters(clusters, matches, beercaps) {
-  const resultsDiv = document.getElementById('scan-results');
-  const emptyMessage = document.getElementById('scan-empty-message');
-
-  // Each group goes to one section: maybe in the library, in the library or new
-  const items = { unsure: [], existing: [], new: [] };
-  clusters.forEach((cluster) => {
-    const match = matches.get(cluster.id);
-    if (match) {
-      const cap = beercaps.find(b => b.id === match.capId);
-      items[match.sure ? 'existing' : 'unsure'].push(createMatchRow(cluster, cap, match.sure, updateAddButtonState));
-    } else {
-      items.new.push(createClusterItem(cluster, items.new.length));
-    }
-  });
-
-  Object.entries(items).forEach(([section, elements]) => {
-    document.getElementById(`scan-${section}-section`).classList.toggle('hidden', elements.length === 0);
-    document.getElementById(`scan-${section}-count`).textContent = elements.length;
-    document.getElementById(`scan-${section}-clusters`).replaceChildren(...elements);
-  });
-
-  emptyMessage.classList.toggle('hidden', clusters.length > 0);
-  resultsDiv.classList.remove('hidden');
-  updateAddButtonState();
-}
-
-function createClusterItem(cluster, idx) {
-  const item = document.createElement('div');
-  item.className = 'scan-cluster-item selected';
-  item.dataset.clusterId = cluster.id;
-
-  item.innerHTML = `
-            <img src="${cluster.imageDataUrl}" alt="Cap ${idx + 1}" class="scan-cluster-image">
-            <span class="scan-cluster-count">×${cluster.count}</span>
-            <div class="scan-cluster-color" style="background: ${rgbToHex(cluster.color)}"></div>
-        `;
-
-  item.addEventListener('click', () => {
-    item.classList.toggle('selected');
-    updateAddButtonState();
-  });
-
-  return item;
-}
-
-function updateAddButtonState() {
-  const selected = document.querySelectorAll('#scan-results .selected');
-  const addBtn = document.getElementById('scan-add-btn');
-  addBtn.disabled = selected.length === 0;
-  addBtn.textContent = `Add ${selected.length} to Library`;
-}
-
-function resetScanModal() {
-  const photoArea = document.getElementById('scan-photo-area');
-  const cameraArea = document.getElementById('scan-camera-area');
-  const previewArea = document.getElementById('scan-preview-area');
-  const progressDiv = document.getElementById('scan-progress');
-  const resultsDiv = document.getElementById('scan-results');
-  const photoInput = document.getElementById('scan-photo-input');
-  const addBtn = document.getElementById('scan-add-btn');
-  const photoBtn = document.getElementById('scan-photo-btn');
-  const cameraBtn = document.getElementById('scan-camera-btn');
-
-  // Reset to photo mode
-  photoBtn.classList.add('active');
-  cameraBtn.classList.remove('active');
-  photoArea.classList.remove('hidden');
-  cameraArea.classList.add('hidden');
-  previewArea.classList.add('hidden');
-  progressDiv.classList.add('hidden');
-  resultsDiv.classList.add('hidden');
-
-  photoInput.value = '';
-  addBtn.disabled = true;
-  addBtn.textContent = 'Add All to Library';
-  scanResults = null;
-  scanRun++;
-  const sizeSlider = document.getElementById('scan-size-slider');
-  sizeSlider.value = sizeSlider.defaultValue;
-
-  stopScanCamera();
-}
-
-async function addScannedCapsToLibrary() {
-  if (!scanResults) return;
-
-  let addedCount = 0;
-  let mergedCount = 0;
-
-  for (const item of document.querySelectorAll('#scan-results .selected')) {
-    const cluster = scanResults.clusters.find(({ id }) => id === Number(item.dataset.clusterId));
-    const capId = chosenCapId(item);
-    // The cap may have been deleted in another tab since the scan
-    const existingCap = capId && getBeercaps().find(b => b.id === capId);
-
-    if (existingCap) {
-      updateBeercap(capId, { quantity: existingCap.quantity + cluster.count });
-      mergedCount++;
-    } else {
-      addBeercap({
-        id: generateId(),
-        name: `Scanned Cap ${addedCount + 1}`,
-        color: cluster.color,
-        imageData: cluster.imageDataUrl,
-        quantity: cluster.count
-      });
-      addedCount++;
-    }
-  }
-
-  // Refresh the library display
-  loadBeercapLibrary();
-  updateTotalCaps();
-  updateGridInfo();
-
-  // Close modal
-  closeScanModal();
-
-  if (!await whenSaved()) return;
-
-  // Show success message
-  let message = '';
-  if (addedCount > 0 && mergedCount > 0) {
-    message = `Added ${addedCount} new cap type(s) and merged ${mergedCount} with existing caps.`;
-  } else if (addedCount > 0) {
-    message = `Added ${addedCount} new beercap type(s) to your library!`;
-  } else if (mergedCount > 0) {
-    message = `Merged ${mergedCount} cap(s) with existing caps in your library.`;
-  } else {
-    message = 'No caps were added.';
-  }
-  alert(message);
+  document.getElementById('scan-beercaps-btn').addEventListener('click', openScanWindow);
 }
 
 // ============================================

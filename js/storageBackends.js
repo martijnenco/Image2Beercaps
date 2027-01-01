@@ -2,6 +2,7 @@
 // See libraryStore.js for what a backend has to do.
 
 import { applyChange } from './libraryStore.js';
+import { capIds } from './capMerging.js';
 
 /** Where older versions of the app kept everything */
 const LEGACY_LIBRARY_KEY = 'beercap_library';
@@ -58,7 +59,7 @@ export function fingerprint(text) {
  */
 export function capsToMigrate(existing, text, copied) {
     if (copied === fingerprint(text)) return [];
-    const ids = new Set(existing.map(cap => cap.id));
+    const ids = new Set(existing.flatMap(capIds)); // With caps that were merged since
     return parseLibrary(text)?.filter(cap => !ids.has(cap.id)) ?? null;
 }
 
