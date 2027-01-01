@@ -23,7 +23,7 @@
 ## Features
 
 - **Beercap Library Management** — Upload photos of your beercaps, auto-extract their average colors, and track quantities
-- **📷 Beercap Scanner** — Photograph multiple caps at once; auto-detect, cluster, and count duplicates
+- **📷 Beercap Scanner** — Photograph many caps at once, in as many photos as you like; auto-detect, group, and count them
 - **Two Ways to Match** — "Readable picture" gets light and dark right first so the image is easy to recognize; "Closest colors" gives every spot the closest cap color
 - **Viewing Distance** — Calm areas and sharp outlines for close up, or mixed caps that blend together from a few meters away
 - **Compare Images** — Pick several images at once; the app makes a quick mosaic of each with your caps and sorts them by how recognizable they are
@@ -59,7 +59,7 @@
 Upload photos of each unique beercap you have, then drag and zoom until the cap fills the circle. The app automatically extracts the cap's average color and ignores the background around it. Set the quantity you have available for each type.
 
 **Option B: Scan Multiple Caps at Once**  
-Use the **📷 Scan** feature to photograph many beercaps spread on a table:
+Use the **📷 Scan** feature to photograph many beercaps spread on a table. Drop all your photos into the window at once, or add more later:
 
 ```
 ┌───────────────────────────────────────────────┐
@@ -76,7 +76,7 @@ Use the **📷 Scan** feature to photograph many beercaps spread on a table:
 │                                               │
 │  [Cap A ×5] [Cap B ×4] [Cap C ×3] [Cap D ×3]  │
 │                                               │
-│  [Add All to Library]                         │
+│  [Add 15 caps to library]                     │
 └───────────────────────────────────────────────┘
 ```
 
@@ -84,7 +84,15 @@ The scanner uses:
 - **Circle detection** to find individual caps
 - **Artwork comparison** at any rotation to group identical caps and count quantities
 - **Library matching**: caps you already have are added to their entry. If the scanner is not sure, it shows both caps side by side and you choose; otherwise it becomes a new cap
+- **Photo comparison**: a photo you added twice, also under another name or resized, a second photo of the same caps lying in the same places, or a photo from an earlier scan is not counted unless you want it
 - **Color extraction** to get each cap's average color
+
+Before adding the caps you can correct the result:
+- **Same cap?** shows groups that look alike; answer **Same** or **Different**
+- Open a cap to see all its pieces and where each lies in its photo. Tick pieces to take them out, move them to another cap or remove what is not a cap
+- Tick several caps to merge them or to leave them out
+- Open a photo to see which caps were found in it, and to set the cap size if some were missed
+- **Undo** takes back your steps one by one
 
 **Tips for best scanning results:**
 - Use a contrasting background (dark caps on light surface, or vice versa)
@@ -92,7 +100,7 @@ The scanner uses:
 - Use good, even lighting to avoid shadows
 - Keep caps flat (not overlapping)
 - Photos taken at an angle are fine: tilted caps are straightened. Straight from above still gives the sharpest images
-- Any photo resolution works; the cap size is found automatically. If caps are missed, set it with the **Cap size** slider under the photo
+- Any photo resolution works; the cap size is found automatically. If caps are missed, open the photo and set it with the **Cap size** slider
 
 **Back up or move your library**  
 **Export** saves a zip with `library.json` and an `images` folder. **Import** reads that zip again, also after you unpacked and re-zipped it, and asks what to do:
@@ -258,6 +266,7 @@ image2beercaps/
 ├── js/
 │   ├── angleMarks.js        # Shows in the grid and legend how to turn the caps
 │   ├── app.js               # UI logic and event handling
+│   ├── capCentre.js         # Finds the middle of a cap's face
 │   ├── capDetector.js       # Finds caps of any size in a photo
 │   ├── capGeometry.js       # Circle math for the scanner
 │   ├── capGrouping.js       # Groups equal caps and finds them in the library
@@ -269,6 +278,7 @@ image2beercaps/
 │   ├── cropper.js           # Circle crop maths and cap position guess
 │   ├── cropperUI.js         # Crop step in the Add Beercap window
 │   ├── csvExport.js         # CSV file
+│   ├── detectWorker.js      # Runs the cap detection in the background
 │   ├── escapeHtml.js        # Makes text safe for HTML
 │   ├── focusArea.js         # Important area on the target image
 │   ├── geometry.js          # Cap positions, grid size, mapping to the image
@@ -284,6 +294,9 @@ image2beercaps/
 │   ├── matchingMode.js      # Matching and viewing distance settings
 │   ├── oklab.js             # OKLab color conversion
 │   ├── orientation.js       # Best angle of a cap in a cell
+│   ├── photoFingerprint.js  # Recognizes a photo or layout of caps
+│   ├── photoReader.js       # Opens a photo and cuts out its caps
+│   ├── photoScan.js         # Reads the photos of a scan, sorts their caps
 │   ├── pictureScore.js      # Score of a whole mosaic for "Readable picture"
 │   ├── pictureSearch.js     # Improves that score by swapping caps
 │   ├── printLayout.js       # Splits the mosaic into pages
@@ -291,8 +304,14 @@ image2beercaps/
 │   ├── printPlan.js         # "Print Template" settings and printing
 │   ├── recognizability.js   # How recognizable a mosaic is from a distance
 │   ├── rotationSolver.js    # Places and turns caps together
-│   ├── scanMatching.js      # Library matches in the scan results
-│   ├── scanner.js           # Beercap photo detection & clustering
+│   ├── scanGroupView.js     # Scan window: one cap and its photos
+│   ├── scanMatching.js      # Library matches of a scan
+│   ├── scannedPhotos.js     # Remembers photos from earlier scans
+│   ├── scanner.js           # Camera, finds and cuts out caps
+│   ├── scanParts.js         # Building blocks of the scan window
+│   ├── scanPhotoView.js     # Scan window: one photo and its caps
+│   ├── scanSession.js       # State of a scan: photos, groups, decisions, undo
+│   ├── scanWindow.js        # Scan window
 │   ├── solverClient.js      # Runs solver jobs in the worker, or directly as fallback
 │   ├── solverJobs.js        # Jobs the worker can run
 │   ├── solverWorker.js      # Background worker
